@@ -15,7 +15,8 @@ browser --HTTPS--> Caddy/nginx --> engine/ (Go)  --exec-->  whisper.cpp, ffmpeg,
 ```
 
 - **engine/** (Go) — HTTP API, pipeline, scoring, render, pemasangan komponen,
-  dan penyaji antarmuka. **Pustaka standar saja** (tanpa dependency eksternal).
+  dan penyaji antarmuka. **Pustaka standar saja** (tanpa dependency eksternal),
+  dengan SATU pengecualian: `purego` untuk pelacak wajah (paket `face`).
 - **gui/** (Next.js) — dibangun jadi berkas statis `gui/out` yang disajikan
   engine. Tab: `/` Klip (form → progress SSE → hasil), `/news` kartu berita
   (`notes/13`, crawl `notes/45`), `/writer` pembuat berita (`notes/38`),
@@ -130,7 +131,8 @@ ada di artikel ditandai di bawah isiannya.
 | Paket | Isi |
 | --- | --- |
 | config | Options, Layout (folder), ResolvePaths, konstanta bersama (NewsBox*, CardPhoto*, FrameSize) |
-| ffmpeg | ekstrak audio, clip + zoom/reframe, burn subtitle, Thumb, ExtractFrame |
+| ffmpeg | ekstrak audio, clip + zoom/reframe (+ FacePlan), burn subtitle, Thumb, ExtractFrame |
+| face | pelacak wajah: YuNet lewat ONNX Runtime (purego, tanpa cgo) → rencana potong mode face/split/auto |
 | transcribe | whisper-cli (-ojf), AI Studio, OpenAI-compatible; segmen + kata bertimestamp |
 | audio | baca WAV (PCM 16-bit) + RMS energi per hop |
 | segment | kandidat klip (incar durasi ideal, potong di kalimat/jeda) |
@@ -243,8 +245,25 @@ heuristik (`notes/12`).
 
 Fitur yang cuma nama tanpa isi dibuang, bukan disimpan: `-mode
 offline|hybrid` (18 Agustus 2026 — setelan yang cuma menentukan bawaan setelan
-lain), mode `online` dan reframe `face_follow` (5 Agustus 2026). Kalau salah
-satunya dikerjakan nanti, tambahkan lagi bersama implementasinya.
+lain) dan mode `online` (5 Agustus 2026). Kalau salah satunya dikerjakan
+nanti, tambahkan lagi bersama implementasinya.
+
+**Reframe wajah** (19 Desember 2026; Go murni 21 Desember 2026): `face` (ikut
+pembicara), `split` (atas-bawah: kiri atas, kanan bawah), `auto` (ikut
+pembicara, atas-bawah sebentar tiap pembicara berganti). Paket `face`
+menjalankan model YuNet (`models/face_detection_yunet_2023mar.onnx`) di ONNX
+Runtime (`libonnxruntime.so.<ORTVersion>` di ToolsDir, `CLIPPER_ORT_LIB` untuk
+menimpa) lewat **purego, bukan cgo** — biner VPS tetap `CGO_ENABLED=0`, dan
+ONNX Runtime sendiri butuh glibc ≥ 2.28. Keduanya dipasang resep `face` di
+`internal/setup` (baris "Face tracker" di Requirements). Mode web mematikan
+tombol pasang, jadi di VPS kedua berkas itu disalin manual ke ToolsDir/ModelsDir.
+Model YuNet dikunci 640×640; `dynamicInput` membuka kuncinya di memori (berkas
+& sidik jarinya tetap). Hasilnya `ffmpeg.FacePlan` → `faceChain`. Kenop
+kalibrasi di kepala `face/plan.go`; `TestPlan*` dan `TestRenderModesManual`
+untuk mengujinya. Versi Python (`faces.py` + OpenCV) yang menggantikannya
+diuji identik: deteksi sama persis dengan cv::FaceDetectorYN, rencana potong
+sama persis di 4 klip uji. purego dipaku v0.10.x: v0.11 menuntut Go 1.25.
+Pratinjau `/api/frame` melacak t−2..t+1 detik.
 
 ## Transkripsi: flag yang TIDAK boleh diubah sembarangan
 

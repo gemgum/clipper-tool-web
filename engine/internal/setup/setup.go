@@ -23,6 +23,7 @@ import (
 
 	"github.com/gemgum/clipper/engine/internal/capture"
 	"github.com/gemgum/clipper/engine/internal/config"
+	"github.com/gemgum/clipper/engine/internal/face"
 )
 
 // Kind komponen — menentukan bentuk barisnya di halaman Requirements.
@@ -176,6 +177,7 @@ func Status(l config.Layout) []Component {
 		toolStatus(l, "ffprobe", "ffprobe", "Reads video length and size. Comes with ffmpeg."),
 		whisperStatus(l),
 		ytdlpStatus(l),
+		faceStatus(l),
 	}
 	for _, m := range Models {
 		p := ModelPath(l, m.Name)
@@ -349,6 +351,52 @@ func ytdlpStatus(l config.Layout) Component {
 	return c
 }
 
+// faceStatus memeriksa pelacak wajah: pustaka ONNX Runtime + model YuNet.
+// Opsional, hanya untuk reframe face/split/auto.
+func faceStatus(l config.Layout) Component {
+	c := Component{
+		ID: "face", Name: "Face tracker", Kind: KindTool,
+		Detail:      "Follows faces for the Follow face, Split and Auto framing. ONNX Runtime + the YuNet face model.",
+		Size:        "~14 MB",
+		Installable: ortRecipe() != nil,
+		Hint:        "No ready-made build for this system: set CLIPPER_ORT_LIB to an ONNX Runtime 1.16+ library and put " + face.ModelFile + " in the models folder.",
+		URL:         "https://github.com/microsoft/onnxruntime/releases",
+	}
+	lib := face.LibPath(l.ToolsDir)
+	_, errLib := os.Stat(lib)
+	_, errModel := os.Stat(filepath.Join(l.ModelsDir, face.ModelFile))
+	switch {
+	case errLib == nil && errModel == nil:
+		c.Installed, c.Path = true, lib
+	case errLib == nil:
+		c.Detail += " The face model is missing."
+	case errModel == nil:
+		c.Detail += " ONNX Runtime is missing."
+	}
+	return c
+}
+
+// installFace memasang pustaka ONNX Runtime lalu model YuNet (bila belum ada).
+func installFace(ctx context.Context, l config.Layout, onProgress func(Progress)) error {
+	hint := "set CLIPPER_ORT_LIB to an ONNX Runtime library from github.com/microsoft/onnxruntime/releases"
+	if err := installRecipe(ctx, l, ortRecipe(), "ONNX Runtime", hint, onProgress); err != nil {
+		return err
+	}
+	dest := filepath.Join(l.ModelsDir, face.ModelFile)
+	if _, err := os.Stat(dest); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(l.ModelsDir, 0o755); err != nil {
+		return err
+	}
+	onProgress(Progress{Message: "Downloading the face model…"})
+	if err := downloadAny(ctx, faceModelSources(), dest, onProgress); err != nil {
+		return err
+	}
+	onProgress(Progress{Value: 1, Message: "Face tracker is ready."})
+	return nil
+}
+
 // Missing melaporkan komponen wajib yang belum ada. Dipakai untuk menjawab
 // "kenapa tombol mulai tidak bisa ditekan" sebelum pengguna menekannya.
 func Missing(cs []Component) []string {
@@ -392,6 +440,8 @@ func Install(ctx context.Context, l config.Layout, id string, onProgress func(Pr
 		return installRecipe(ctx, l, whisperRecipe(), "whisper.cpp", whisperHint(), onProgress)
 	case "yt-dlp":
 		return installRecipe(ctx, l, ytdlpRecipe(), "yt-dlp", "download it from github.com/yt-dlp/yt-dlp/releases", onProgress)
+	case "face":
+		return installFace(ctx, l, onProgress)
 	case "ollama", "chrome":
 		return fmt.Errorf("%s is a separate application: install it yourself, then press Refresh", id)
 	}

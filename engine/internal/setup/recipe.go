@@ -16,6 +16,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/gemgum/clipper/engine/internal/face"
 )
 
 // source = satu alamat unduhan beserta sidik jari isi yang diharapkan.
@@ -135,6 +137,32 @@ func ytdlpRecipe() *recipe {
 		return nil
 	}
 	return &recipe{kind: "bin", want: []string{exeName("yt-dlp")}, sources: []source{{base + file, sum}}}
+}
+
+// ortRecipe: ONNX Runtime resmi Microsoft untuk pelacak wajah (paket face).
+// Hanya pustakanya yang diambil; symlink .so/.so.1 tidak dibutuhkan karena
+// engine memuatnya dengan nama lengkap (face.LibFile).
+func ortRecipe() *recipe {
+	base := "https://github.com/microsoft/onnxruntime/releases/download/v" + face.ORTVersion + "/onnxruntime-linux-"
+	var arch, sum string
+	switch runtime.GOOS + "/" + runtime.GOARCH {
+	case "linux/amd64":
+		arch, sum = "x64", "bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503"
+	case "linux/arm64":
+		arch, sum = "aarch64", "81a46251dd90da4122f4b9ceb4433f836fbc79ee1eddffca7c09033af81a1939"
+	default:
+		return nil
+	}
+	return &recipe{kind: "tar.gz", want: []string{face.LibFile},
+		sources: []source{{base + arch + "-" + face.ORTVersion + ".tgz", sum}}}
+}
+
+// faceModelSources = model YuNet, dipaku ke satu commit repo HuggingFace OpenCV
+// (isinya sama dengan opencv_zoo).
+func faceModelSources() []source {
+	const sum = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+	tail := "/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/" + face.ModelFile
+	return []source{{"https://huggingface.co" + tail, sum}, {"https://hf-mirror.com" + tail, sum}}
 }
 
 func whisperRecipe() *recipe {

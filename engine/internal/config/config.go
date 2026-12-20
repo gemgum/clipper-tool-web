@@ -23,7 +23,21 @@ const (
 	// gambar masuk. Sisa ruangnya diisi Background — inilah alasan pilihan blur
 	// & hitam ada. "Whole Picture" di antarmuka.
 	ReframeFit Reframe = "fit"
+
+	// Tiga mode wajah (paket face, butuh Python + opencv-python):
+	// ReframeFace: potongan 9:16 ikut wajah yang sedang bicara.
+	ReframeFace Reframe = "face"
+	// ReframeSplit: dua wajah ditumpuk atas-bawah (kiri atas, kanan bawah);
+	// shot berwajah satu tetap ikut wajah itu.
+	ReframeSplit Reframe = "split"
+	// ReframeAuto: ikut pembicara, atas-bawah sebentar tiap pembicara berganti.
+	ReframeAuto Reframe = "auto"
 )
+
+// Faces melaporkan apakah mode ini butuh pelacak wajah.
+func (r Reframe) Faces() bool {
+	return r == ReframeFace || r == ReframeSplit || r == ReframeAuto
+}
 
 // Check melaporkan apakah mode reframe ini dikenali.
 //
@@ -31,10 +45,10 @@ const (
 // penggantian senyap yang dilarang di notes/12.
 func (r Reframe) Check() error {
 	switch r {
-	case ReframeCenter, ReframeFit:
+	case ReframeCenter, ReframeFit, ReframeFace, ReframeSplit, ReframeAuto:
 		return nil
 	}
-	return fmt.Errorf("unknown reframe mode %q: choose %q or %q", r, ReframeCenter, ReframeFit)
+	return fmt.Errorf("unknown reframe mode %q: choose center, fit, face, split or auto", r)
 }
 
 // Background = isi ruang kosong saat video tidak memenuhi bingkai 9:16 —

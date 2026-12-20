@@ -112,6 +112,7 @@ export default function MoreControls(p: {
   // Nama tab lama yang tersimpan di browser (output, layout, watermark) → tab pertama.
   const item = GROUPS.find((g) => g.key === open) ?? GROUPS[0];
   const bounds = zoomBounds(p.reframe);
+  const faceMode = ["face", "split", "auto"].includes(p.reframe);
   const engineName = p.engine === "heuristic" ? t("offlineHeuristic") : (engines.find((e) => e.id === p.engine)?.name || p.engine);
 
   // --- Ollama: dipindah utuh dari panel laci lama. Hidup di badan komponen,
@@ -321,14 +322,17 @@ export default function MoreControls(p: {
         ]} />;
       case "zoom":
         return <>
-          {row("fitMode", <Segmented label={t("fitMode")} value={p.reframe} onChange={p.setReframe} options={[
-            { value: "center", name: t("fitCenter") }, { value: "fit", name: t("fitWhole") },
+          {/* Lima pilihan = Select (resep kartu setelan no. 3). Mode wajah
+              (face/split/auto) memotong sendiri: zoom & latar mati, tidak hilang. */}
+          {row("fitMode", <Select value={p.reframe} onChange={p.setReframe} ariaLabel={t("fitMode")} options={[
+            { value: "center", label: t("fitCenter") }, { value: "fit", label: t("fitWhole") },
+            { value: "face", label: t("fitFace") }, { value: "split", label: t("fitSplit") }, { value: "auto", label: t("fitAuto") },
           ]} />)}
-          {row("zoom", <Stepper value={p.zoom} onChange={p.setZoom} min={bounds.min} max={ZOOM_MAX} step={ZOOM_STEP} suffix="%" />)}
+          {row("zoom", <Stepper value={p.zoom} onChange={p.setZoom} min={bounds.min} max={ZOOM_MAX} step={ZOOM_STEP} suffix="%" />, undefined, faceMode)}
           {/* Latar hanya berarti bila gambar tidak memenuhi bingkai (zoom < 100): mati, tidak hilang. */}
           {row("background", <Segmented label={t("background")} value={p.background} onChange={p.setBackground} options={[
             { value: "blur", name: t("backgroundBlur") }, { value: "black", name: t("backgroundBlack") },
-          ]} />, p.zoom >= 100 ? t("bgWhenNote") : undefined, p.zoom >= 100)}
+          ]} />, p.zoom >= 100 ? t("bgWhenNote") : undefined, faceMode || p.zoom >= 100)}
         </>;
     }
     return null;

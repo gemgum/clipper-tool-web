@@ -27,6 +27,7 @@ import (
 	"github.com/gemgum/clipper/engine/internal/card"
 	"github.com/gemgum/clipper/engine/internal/config"
 	"github.com/gemgum/clipper/engine/internal/correct"
+	"github.com/gemgum/clipper/engine/internal/face"
 	"github.com/gemgum/clipper/engine/internal/ffmpeg"
 	"github.com/gemgum/clipper/engine/internal/job"
 	"github.com/gemgum/clipper/engine/internal/news"
@@ -1015,7 +1016,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"modes":   []string{"offline", "hybrid"},
-		"reframe": []string{"center", "fit"},
+		"reframe": []string{"center", "fit", "face", "split", "auto"},
 		// Batas bawah & titik awal zoom berbeda per mode, jadi dikirim per mode.
 		"zoom": map[string]any{
 			"max":  config.ZoomMax,
@@ -1485,6 +1486,26 @@ func (s *Server) frame(w http.ResponseWriter, r *http.Request) {
 		cardY, _ := strconv.Atoi(q.Get("card_y"))
 		_, fh := config.FrameSize(q.Get("format"))
 		l.Photo = float64(config.CardPhotoPx(q.Get("format"), cardY)) / float64(fh)
+	}
+	// Mode wajah: wajah dilacak di sekitar t, jadi pratinjau memakai
+	// potongan yang sama dengan render di detik itu (bukan potong tengah).
+	if opts.Reframe.Faces() && l.Photo == 0 {
+		// Mulai 2 detik sebelum t: siapa yang bicara baru ketahuan dari gerak
+		// mulut beberapa saat; waktunya lalu digeser supaya 0 = detik t.
+		lead := min(t, 2)
+		plan, err := face.Plan(r.Context(), face.Request{
+			FF: s.ff, ToolsDir: s.paths.ToolsDir, ModelsDir: s.paths.ModelsDir, Input: path,
+			Start: t - lead, End: t + 1, Mode: string(opts.Reframe), W: tw, H: th,
+		})
+		if err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		for i := range plan.Segments {
+			plan.Segments[i].Start -= lead
+			plan.Segments[i].End -= lead
+		}
+		l.Faces = plan
 	}
 	img, err := s.ff.ExtractFrame(r.Context(), path, t, tw, th, l)
 	if err != nil || len(img) == 0 {

@@ -146,6 +146,14 @@ Usage:
   -reframe     how the video is fitted into the 9:16 frame (default center):
                  center      Center of the Picture — crop to fill
                  fit         Whole Picture — the entire video, nothing cropped
+                 face        Follow Face — the crop follows whoever is talking
+                 split       Split — two faces stacked, left on top, right below
+                 auto        Auto — follows the speaker, splits briefly at each
+                             change of speaker
+                 face/split/auto need the Face tracker (ONNX Runtime +
+                 models/face_detection_yunet_2023mar.onnx; install it from
+                 Settings → Programs & models, or set CLIPPER_ORT_LIB);
+                 -zoom and -background do not apply to them
   -background  blur|black — fills the space the video cannot reach. This is what
                "fit" exists for; it also shows up when -zoom is below 100.
   -zoom        in steps of 5, read relative to the starting point of -reframe.

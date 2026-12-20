@@ -15,6 +15,7 @@ import (
 	"github.com/gemgum/clipper/engine/internal/audio"
 	"github.com/gemgum/clipper/engine/internal/config"
 	"github.com/gemgum/clipper/engine/internal/correct"
+	"github.com/gemgum/clipper/engine/internal/face"
 	"github.com/gemgum/clipper/engine/internal/ffmpeg"
 	"github.com/gemgum/clipper/engine/internal/score/heuristic"
 	"github.com/gemgum/clipper/engine/internal/score/llm"
@@ -485,6 +486,17 @@ func (p *Pipeline) renderClip(ctx context.Context, input, outDir, tmpDir string,
 		CRF: crf, Preset: preset, FontsDir: p.Paths.FontsDir,
 		Mode: string(p.Opts.Reframe), Background: p.Opts.Background, Zoom: p.Opts.Zoom,
 		FPS: p.Opts.FPS,
+	}
+	// Mode wajah: satu rencana potong per klip, dipakai kedua varian.
+	if p.Opts.Reframe.Faces() {
+		plan, err := face.Plan(ctx, face.Request{
+			FF: p.ff, ToolsDir: p.Paths.ToolsDir, ModelsDir: p.Paths.ModelsDir, Input: input,
+			Start: cl.Start, End: cl.End, Mode: string(p.Opts.Reframe), W: tw, H: th,
+		})
+		if err != nil {
+			return err
+		}
+		enc.Faces = plan
 	}
 	// Varian polos (tanpa subtitle) — untuk mode clean & both.
 	if p.Opts.SubtitleOutput == config.OutputClean || p.Opts.SubtitleOutput == config.OutputBoth {

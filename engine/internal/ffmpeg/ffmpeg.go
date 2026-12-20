@@ -97,30 +97,46 @@ func (c *Client) Duration(ctx context.Context, input string) (float64, error) {
 
 // Dimensions mengembalikan lebar & tinggi video.
 func (c *Client) Dimensions(ctx context.Context, input string) (w, h int, err error) {
+	w, h, _, err = c.VideoInfo(ctx, input)
+	return w, h, err
+}
+
+// VideoInfo mengembalikan lebar, tinggi, dan laju frame (r_frame_rate; 0 bila
+// tak terbaca) trek video pertama.
+func (c *Client) VideoInfo(ctx context.Context, input string) (w, h int, fps float64, err error) {
 	args := []string{
 		"-v", "error",
 		"-select_streams", "v:0",
-		"-show_entries", "stream=width,height",
+		"-show_entries", "stream=width,height,r_frame_rate",
 		"-of", "json",
 		CLIPath(input),
 	}
 	out, err := exec.CommandContext(ctx, c.FFprobe, args...).Output()
 	if err != nil {
-		return 0, 0, fmt.Errorf("ffprobe dimensions: %w", err)
+		return 0, 0, 0, fmt.Errorf("ffprobe dimensions: %w", err)
 	}
 	var parsed struct {
 		Streams []struct {
-			Width  int `json:"width"`
-			Height int `json:"height"`
+			Width  int    `json:"width"`
+			Height int    `json:"height"`
+			Rate   string `json:"r_frame_rate"`
 		} `json:"streams"`
 	}
 	if err := json.Unmarshal(out, &parsed); err != nil {
-		return 0, 0, fmt.Errorf("parse dimensions: %w", err)
+		return 0, 0, 0, fmt.Errorf("parse dimensions: %w", err)
 	}
 	if len(parsed.Streams) == 0 {
-		return 0, 0, fmt.Errorf("no video stream found")
+		return 0, 0, 0, fmt.Errorf("no video stream found")
 	}
-	return parsed.Streams[0].Width, parsed.Streams[0].Height, nil
+	s := parsed.Streams[0]
+	if num, den, ok := strings.Cut(s.Rate, "/"); ok {
+		n, _ := strconv.ParseFloat(num, 64)
+		d, _ := strconv.ParseFloat(den, 64)
+		if d > 0 {
+			fps = n / d
+		}
+	}
+	return s.Width, s.Height, fps, nil
 }
 
 // ExtractAudioWAV mengekstrak audio ke WAV 16kHz mono (format whisper.cpp).
@@ -176,7 +192,8 @@ type EncodeOpts struct {
 	// Dipakai kotak judul watermark (notes/44): kotaknya buram, dan logo yang
 	// menempel ke tepinya harus terlihat utuh seperti di pratinjau.
 	LogosOverSubs bool
-	Photo         float64 // lihat Layout.Photo
+	Photo         float64   // lihat Layout.Photo
+	Faces         *FacePlan // lihat Layout.Faces
 }
 
 // Layout menempatkan video ke bingkai target.
@@ -213,6 +230,10 @@ type Layout struct {
 	// setinggi Photo (pecahan tinggi bingkai, potong tengah), sisanya hitam —
 	// panel berwarnanya digambar .ass di atasnya. Mode/Background/Zoom diabaikan.
 	Photo float64
+	// Faces = rencana potong dari pelacak wajah (paket face) untuk mode
+	// face/split/auto. Mode/Background/Zoom diabaikan. Kosong di mode wajah
+	// (pratinjau satu frame) = potong tengah.
+	Faces *FacePlan
 }
 
 // Watermark = gambar yang ditumpuk di atas video setelah reframe.
@@ -252,6 +273,9 @@ func ReframeFilter(l Layout, targetW, targetH int) string {
 	chain := centerCropChain(l, targetW, targetH)
 	if l.Mode == "fit" {
 		chain = wholePictureChain(l, targetW, targetH)
+	}
+	if l.Faces != nil && len(l.Faces.Segments) > 0 {
+		chain = faceChain(l.Faces, targetW, targetH)
 	}
 	if l.Photo > 0 {
 		ph := evenBox(int(float64(targetH) * l.Photo))
@@ -313,6 +337,84 @@ func watermarkChain(chain string, b Watermark, targetW, targetH, n int) string {
 		"%s[bvid%d];movie='%s',scale=%d:%d:force_original_aspect_ratio=decrease,format=rgba[blogo%d];"+
 			"[bvid%d][blogo%d]overlay=x='%d-w/2':y='%d-h/2'%s",
 		chain, n, escapeFilterPath(b.Image), w, h, n, n, n, x, y, enable)
+}
+
+// FacePlan = rencana potong satu klip dari pelacak wajah, dalam piksel SUMBER.
+// Tiap rentang waktu memakai satu kotak (One: ikut wajah yang bicara) atau dua
+// kotak (Two: atas = kiri, bawah = kanan). Ukuran kotak satu untuk seluruh klip:
+// lebar/tinggi crop ffmpeg hanya dihitung sekali, yang boleh berubah per frame
+// hanya x/y-nya.
+type FacePlan struct {
+	One      FaceBox       `json:"one"`
+	Two      FaceBox       `json:"two"`
+	Segments []FaceSegment `json:"segments"`
+}
+
+// FaceBox = ukuran kotak potong.
+type FaceBox struct {
+	W int `json:"w"`
+	H int `json:"h"`
+}
+
+// FaceSegment = satu rentang [Start,End) detik, relatif awal klip. XY = sudut
+// kiri atas tiap kotak (satu untuk "one", dua untuk "two").
+type FaceSegment struct {
+	Start float64  `json:"start"`
+	End   float64  `json:"end"`
+	Kind  string   `json:"kind"` // one | two
+	XY    [][2]int `json:"xy"`
+}
+
+// faceChain menyusun potongan yang berpindah per rentang waktu.
+//
+// Posisi crop ditulis sebagai ekspresi if(lt(t,akhir),x,...) yang dihitung ffmpeg
+// per frame — satu aliran, tanpa trim/concat (concat menahan frame semua cabang
+// di memori). Bila klip memakai kedua bentuk, keduanya dihitung terus dan
+// tampilan atas-bawah ditumpuk di atas tampilan tunggal hanya selama rentang
+// "two" (overlay enable).
+func faceChain(p *FacePlan, targetW, targetH int) string {
+	var one, two []FaceSegment
+	for _, s := range p.Segments {
+		if s.Kind == "two" && len(s.XY) == 2 {
+			two = append(two, s)
+		} else if len(s.XY) > 0 {
+			one = append(one, s)
+		}
+	}
+	single := fmt.Sprintf("crop=%d:%d:x='%s':y='%s',scale=%d:%d:flags=lanczos",
+		p.One.W, p.One.H, faceExpr(one, 0, 0), faceExpr(one, 0, 1), targetW, targetH)
+	ph := evenBox(targetH / 2)
+	panel := func(i int) string {
+		return fmt.Sprintf("crop=%d:%d:x='%s':y='%s',scale=%d:%d:flags=lanczos",
+			p.Two.W, p.Two.H, faceExpr(two, i, 0), faceExpr(two, i, 1), targetW, ph)
+	}
+	stacked := fmt.Sprintf("split=2[fts][fbs];[fts]%s[ftp];[fbs]%s[fbp];[ftp][fbp]vstack", panel(0), panel(1))
+	switch {
+	case len(two) == 0:
+		return single
+	case len(one) == 0:
+		return stacked
+	}
+	var on []string
+	for _, s := range two {
+		on = append(on, fmt.Sprintf("gte(t,%.3f)*lt(t,%.3f)", s.Start, s.End))
+	}
+	return fmt.Sprintf("split=2[fos][fss];[fos]%s[fone];[fss]%s[ftwo];[fone][ftwo]overlay=0:0:enable='%s'",
+		single, stacked, strings.Join(on, "+"))
+}
+
+// faceExpr = nilai koordinat axis (0 = x, 1 = y) kotak ke-box sebagai fungsi t.
+// Rentang milik bentuk lain jatuh ke nilai rentang berikutnya — tidak terlihat,
+// sebab saat itu bentuk lain yang tampil.
+func faceExpr(segs []FaceSegment, box, axis int) string {
+	if len(segs) == 0 {
+		return "0"
+	}
+	expr := fmt.Sprint(segs[len(segs)-1].XY[box][axis])
+	for i := len(segs) - 2; i >= 0; i-- {
+		expr = fmt.Sprintf("if(lt(t,%.3f),%d,%s)", segs[i].End, segs[i].XY[box][axis], expr)
+	}
+	return expr
 }
 
 // wholePictureChain: zoom 0 memasukkan SELURUH video, lalu naik = membesar
@@ -464,7 +566,7 @@ func (c *Client) ClipReframe(ctx context.Context, input string, start, end float
 func burnFilter(enc EncodeOpts, targetW, targetH int, sub string) string {
 	l := Layout{
 		Mode: enc.Mode, Background: enc.Background, Zoom: enc.Zoom,
-		Watermark: enc.Watermark, Logos: enc.Logos, Photo: enc.Photo,
+		Watermark: enc.Watermark, Logos: enc.Logos, Photo: enc.Photo, Faces: enc.Faces,
 	}
 	top := enc.LogosOverSubs && sub != ""
 	if top {

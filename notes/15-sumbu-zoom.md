@@ -10,7 +10,7 @@ istilahnya dikunci di sini.
 | --- | --- | --- |
 | `center` | **Center of the Picture** | potong tengah sampai memenuhi bingkai |
 | `fit` | **Whole Picture** | ambil SELURUH resolusi video tanpa crop — seluruh gambar masuk |
-| `face_follow` | **Follow Face** | potong mengikuti wajah (belum dibangun) |
+| `face` / `split` / `auto` | **Follow face** / **Split** / **Auto** | dibangun 19 Desember 2026 (paket `face`, lihat CLAUDE.md); zoom & latar tidak berlaku |
 
 **Whole Picture adalah alasan `background` ada.** Karena tidak ada yang dipotong,
 video tidak mungkin memenuhi bingkai tegak; sisa ruangnya diisi blur dari

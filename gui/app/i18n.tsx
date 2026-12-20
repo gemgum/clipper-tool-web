@@ -79,6 +79,9 @@ const en = {
   fitModeTip: "How the video is placed into the upright 9:16 frame",
   fitCenter: "Crop to fill",
   fitWhole: "Whole video",
+  fitFace: "Follow face",
+  fitSplit: "Split top/bottom",
+  fitAuto: "Auto (follow + split)",
   zoom: "Zoom",
   zoomTip:
     "How far the video is zoomed in from the starting point of the mode above. Steps of 5%.",
@@ -1220,6 +1223,9 @@ const id: Record<MessageKey, string> = {
   fitModeTip: "Cara video dimasukkan ke bingkai tegak 9:16",
   fitCenter: "Potong penuh",
   fitWhole: "Video utuh",
+  fitFace: "Ikuti wajah",
+  fitSplit: "Atas-bawah",
+  fitAuto: "Otomatis (ikuti + atas-bawah)",
   zoom: "Zoom",
   zoomTip:
     "Seberapa jauh video di-zoom dari titik awal mode di atas. Kelipatan 5%.",
