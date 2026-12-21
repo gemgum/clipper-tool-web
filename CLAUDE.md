@@ -260,7 +260,7 @@ tombol pasang, jadi di VPS kedua berkas itu disalin manual ke ToolsDir/ModelsDir
 Model YuNet dikunci 640×640; `dynamicInput` membuka kuncinya di memori (berkas
 & sidik jarinya tetap). Hasilnya `ffmpeg.FacePlan` → `faceChain`. Kenop
 kalibrasi di kepala `face/plan.go`; `TestPlan*` dan `TestRenderModesManual`
-untuk mengujinya. Versi Python (`faces.py` + OpenCV) yang menggantikannya
+untuk mengujinya. Versi Python (`faces.py` + OpenCV) yang digantikannya
 diuji identik: deteksi sama persis dengan cv::FaceDetectorYN, rencana potong
 sama persis di 4 klip uji. purego dipaku v0.10.x: v0.11 menuntut Go 1.25.
 Pratinjau `/api/frame` melacak t−2..t+1 detik.

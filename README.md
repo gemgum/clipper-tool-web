@@ -32,7 +32,8 @@ gh repo clone gemgum/clipper-tool-web && cd clipper-tool-web         # repo priv
 Model `small` (±466 MB) untuk produksi bahasa Indonesia; `base` (±142 MB) untuk
 uji cepat; `large-v3-turbo` paling akurat. `./setup.sh <model>` boleh diulang
 untuk menambah model. Komponen yang kurang (ffmpeg, whisper, model, Chrome untuk
-kartu berita) juga bisa dipasang dari halaman **Settings → Requirements**.
+kartu berita, Face tracker untuk mode Follow face / Split / Auto) juga bisa
+dipasang dari halaman **Settings → Requirements**.
 
 Mengembangkan antarmuka dengan hot reload: `cd gui && npm run dev` (port 3000),
 engine tetap `./bin/clipper serve` di terminal lain.

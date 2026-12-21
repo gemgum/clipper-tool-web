@@ -183,6 +183,9 @@ tidak menutup jalan itu — kontrak stdin/NDJSON-nya tercatat di
 `notes/01-arsitektur.md` dan di komentar `main.cpp`, keduanya kini hanya ada di
 riwayat git.
 
+Pembaruan 21 Desember 2026: face-follow akhirnya dibangun TANPA C++ — Go
+memanggil ONNX Runtime lewat purego (paket `face`, lihat CLAUDE.md).
+
 Menahan sebuah bahasa "untuk jaga-jaga" itu biaya yang dibayar setiap hari demi
 manfaat yang belum tentu datang. Kalau nanti benar-benar dikerjakan, worker bisa
 dihidupkan lagi — dan saat itu ia punya alasan yang nyata untuk ada.

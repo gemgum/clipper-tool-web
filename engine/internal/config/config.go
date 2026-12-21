@@ -24,7 +24,8 @@ const (
 	// & hitam ada. "Whole Picture" di antarmuka.
 	ReframeFit Reframe = "fit"
 
-	// Tiga mode wajah (paket face, butuh Python + opencv-python):
+	// Tiga mode wajah (paket face: ONNX Runtime + model YuNet, komponen
+	// "Face tracker" di Requirements):
 	// ReframeFace: potongan 9:16 ikut wajah yang sedang bicara.
 	ReframeFace Reframe = "face"
 	// ReframeSplit: dua wajah ditumpuk atas-bawah (kiri atas, kanan bawah);

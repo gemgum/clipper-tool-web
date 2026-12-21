@@ -11,7 +11,7 @@ import (
 )
 
 // Uji manual: render ketiga mode wajah dari satu video sungguhan, untuk dilihat
-// mata (dan untuk menyetel kenop di faces.py):
+// mata (dan untuk menyetel kenop di plan.go):
 //
 //	CLIPPER_FACE_VIDEO=/path/video.mp4 CLIPPER_FACE_START=370 CLIPPER_FACE_OUT=/tmp/faces \
 //	  go test ./internal/face -run TestRenderModesManual -v
