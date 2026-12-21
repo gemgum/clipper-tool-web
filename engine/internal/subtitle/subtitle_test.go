@@ -376,11 +376,15 @@ func TestCaptionPresetModes(t *testing.T) {
 		b, _ := os.ReadFile(p)
 		return string(b)
 	}
+	// pop mengubah ukuran → dua lapis: lapis 0 diam dengan kata aktif tak
+	// terlihat (memesan tempat), lapis 1 hanya kata aktif yang membesar —
+	// tetangganya tidak ikut terdorong (writeKaraokePage).
 	got := ass(config.Subtitle{Mode: config.SubBuild, Anim: "pop", Stack: true})
-	if !strings.Contains(got, `{\fscx150\fscy150\t(0,117,\fscx100\fscy100)}satu{\r}\N{\alpha&HFF&}dua\Ntiga`) {
+	if !strings.Contains(got, `Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,{\an8\pos(540,960)}{\alpha&HFF&}satu{\r}\N{\alpha&HFF&}dua\Ntiga`) ||
+		!strings.Contains(got, `Dialogue: 1,0:00:00.00,0:00:01.00,Default,,0,0,0,,{\an8\pos(540,960)}{\alpha&HFF&}{\r}{\fscx150\fscy150\t(0,117,\fscx100\fscy100)}satu{\alpha&HFF&}\Ndua\Ntiga`) {
 		t.Fatalf("build+stack+pop salah:\n%s", got)
 	}
-	if !strings.Contains(got, `satu\N{\fscx150`) || strings.Contains(got, `tiga{\r}\N`) {
+	if !strings.Contains(got, `}satu\N{\alpha&HFF&}dua{\r}\N{\alpha&HFF&}tiga`) || strings.Contains(got, `tiga{\r}\N`) {
 		t.Fatalf("kata yang sudah diucapkan harus tetap tampil:\n%s", got)
 	}
 	got = ass(config.Subtitle{Mode: config.SubWord, Alternate: true, HighlightColor: "#ffe600", Shadow: "hard"})

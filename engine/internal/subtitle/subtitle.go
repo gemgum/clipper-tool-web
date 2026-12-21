@@ -818,17 +818,17 @@ func WriteASS(path string, segs []types.TranscriptSegment, clipStart float64, su
 	for _, p := range pages {
 		switch {
 		case sub.Mode == config.SubKaraoke:
-			writeKaraokePage(&b, p, pos, karaokeTag(highlightColor(sub))+anim, false)
+			writeKaraokePage(&b, p, pos, karaokeTag(highlightColor(sub)), anim, false)
 			continue
 		case sub.Mode == config.SubHighlight:
-			writeKaraokePage(&b, p, pos, blockTag(highlightColor(sub), sub.Size)+anim, false)
+			writeKaraokePage(&b, p, pos, blockTag(highlightColor(sub), sub.Size), anim, false)
 			continue
 		case sub.Mode == config.SubBuild:
-			writeKaraokePage(&b, p, pos, anim, true)
+			writeKaraokePage(&b, p, pos, "", anim, true)
 			continue
 		case anim != "":
 			// Normal + gerak: kalimat utuh, tiap kata bergerak saat diucapkan.
-			writeKaraokePage(&b, p, pos, anim, false)
+			writeKaraokePage(&b, p, pos, "", anim, false)
 			continue
 		}
 		fmt.Fprintf(&b, "Dialogue: 0,%s,%s,Default,,0,0,0,,%s%s\n", tc(p.start), tc(p.end), pos, renderPlain(p))
@@ -971,9 +971,20 @@ const hideTag = `{\alpha&HFF&}`
 
 // writeKaraokePage menulis satu Dialogue per kata: seluruh tampilan tetap
 // terlihat dalam gaya dasar, hanya kata yang sedang diucapkan yang diberi tag
-// `on`; sesudahnya {\r} mengembalikan gaya dasar. Waktu ganti sorot memakai
-// timestamp kata asli. build = kata sesudah yang aktif disembunyikan (SubBuild).
-func writeKaraokePage(b *strings.Builder, p page, pos, on string, build bool) {
+// `on` (warna/blok sorot) + `anim` (animTag); sesudahnya {\r} mengembalikan
+// gaya dasar. Waktu ganti sorot memakai timestamp kata asli. build = kata
+// sesudah yang aktif disembunyikan (SubBuild).
+//
+// Gerak yang mengubah ukuran (pop, bounce: \fsc) memakai DUA lapis. \fscx
+// mengubah lebar kata, dan libass lalu memusatkan ulang seluruh baris — kata
+// tetangga ikut terdorong (diukur: Hype 64 px, Marker 52 px), padahal di
+// pratinjau GUI (CSS transform) mereka diam. Lapis 0 = baris diam dengan kata
+// aktif tak terlihat tapi memesan tempat; lapis 1 = hanya kata aktif, yang
+// membesar. Di baris rata tengah titik tengah kata tidak bergeser oleh
+// skalanya sendiri, jadi kata itu membesar di tempatnya dan setelah geraknya
+// selesai hasilnya identik piksel dengan satu lapis.
+func writeKaraokePage(b *strings.Builder, p page, pos, on, anim string, build bool) {
+	lift := strings.Contains(anim, `\fsc`)
 	flat := make([]types.Word, 0, p.words())
 	for _, ln := range p.lines {
 		flat = append(flat, ln...)
@@ -990,9 +1001,37 @@ func writeKaraokePage(b *strings.Builder, p page, pos, on string, build bool) {
 		if end <= start {
 			continue
 		}
+		if !lift {
+			fmt.Fprintf(b, "Dialogue: 0,%s,%s,Default,,0,0,0,,%s%s\n",
+				tc(start), tc(end), pos, renderHighlighted(p, i, on+anim, build))
+			continue
+		}
 		fmt.Fprintf(b, "Dialogue: 0,%s,%s,Default,,0,0,0,,%s%s\n",
-			tc(start), tc(end), pos, renderHighlighted(p, i, on, build))
+			tc(start), tc(end), pos, renderHighlighted(p, i, hideTag, build))
+		fmt.Fprintf(b, "Dialogue: 1,%s,%s,Default,,0,0,0,,%s%s\n",
+			tc(start), tc(end), pos, renderOnly(p, i, on+anim))
 	}
+}
+
+// renderOnly = tampilan yang sama dengan hanya kata ke-active terlihat (lapis
+// atas writeKaraokePage). Kata lain tetap ditulis supaya tata letaknya sama
+// persis; {\r} sebelum kata aktif mengembalikan alfa gaya dasar (termasuk
+// bayangan soft yang memang tipis), bukan \alpha&H00& yang memekatkannya.
+func renderOnly(p page, active int, on string) string {
+	idx := 0
+	rendered := make([]string, len(p.lines))
+	for i, ln := range p.lines {
+		parts := make([]string, len(ln))
+		for j, w := range ln {
+			parts[j] = w.Text
+			if idx == active {
+				parts[j] = "{\\r}" + on + w.Text + hideTag
+			}
+			idx++
+		}
+		rendered[i] = strings.Join(parts, " ")
+	}
+	return hideTag + strings.Join(rendered, `\N`)
 }
 
 // renderHighlighted membangun teks tampilan dengan kata ke-active disorot;
