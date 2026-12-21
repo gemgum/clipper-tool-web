@@ -687,7 +687,10 @@ export default function Home() {
       <label className="hdr-count"><span>{t("clipsShort")}</span>
         <Stepper value={maxClips} onChange={setMaxClips} min={1} max={40} /></label>
       <button type="button" className="primary big" onClick={start} disabled={!canStart}>
-        <Play className="ico" aria-hidden="true" /> {t("makeClips", { n: maxClips })}
+        {/* Lebar tombol = teks terpanjang (40 klip), jadi Stepper di kirinya tidak
+            bergeser saat angkanya berganti 1 ↔ 2 digit. */}
+        <Play className="ico" aria-hidden="true" /> <span className="w-hold"><span>{t("makeClips", { n: maxClips })}</span>
+          <span aria-hidden="true">{t("makeClips", { n: 40 })}</span></span>
       </button>
     </>
   ) : screen === "run" ? (

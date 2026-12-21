@@ -2607,6 +2607,11 @@ button.mc-tab.on .mc-tab-ic { background: var(--accent); border-color: var(--acc
 /* Jumlah klip di kepala halaman Clips, di sebelah tombol utama. */
 .hdr-count { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text-2); }
 .hdr-count .stepper { width: 84px; height: 40px; }
+/* Teks yang angkanya berganti: memesan lebar salinan terpanjangnya (anak
+   aria-hidden, tak terlihat) supaya tetangganya tidak bergeser. */
+.w-hold { display: inline-grid; font-variant-numeric: tabular-nums; }
+.w-hold > * { grid-area: 1 / 1; text-align: center; }
+.w-hold > [aria-hidden] { visibility: hidden; }
 .clips-v2 .ph-actions .hdr-count button { min-height: 0; padding: 0; font-size: inherit; border-radius: 4px; }
 .mc-panel { margin-top: 18px; }
 /* Bagian = judul kecil + kotak berisi baris label/kendali. */
