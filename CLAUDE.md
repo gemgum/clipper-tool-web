@@ -16,7 +16,8 @@ browser --HTTPS--> Caddy/nginx --> engine/ (Go)  --exec-->  whisper.cpp, ffmpeg,
 
 - **engine/** (Go) — HTTP API, pipeline, scoring, render, pemasangan komponen,
   dan penyaji antarmuka. **Pustaka standar saja** (tanpa dependency eksternal),
-  dengan SATU pengecualian: `purego` untuk pelacak wajah (paket `face`).
+  dengan SATU pengecualian: `purego` untuk ONNX Runtime (paket `onnx`, dipakai
+  pelacak wajah `face` dan penyelaras subtitle `align`).
 - **gui/** (Next.js) — dibangun jadi berkas statis `gui/out` yang disajikan
   engine. Tab: `/` Klip (form → progress SSE → hasil), `/news` kartu berita
   (`notes/13`, crawl `notes/45`), `/writer` pembuat berita (`notes/38`),
@@ -57,6 +58,7 @@ extract audio (ffmpeg) → RMS energi (paket `audio`) → transkripsi (whisper.c
 → **deteksi loop halusinasi** → **koreksi transkrip (LLM)** → segmentasi
 kandidat → **LLM MEMILIH NOMOR kandidat** (bukan mengarang timestamp —
 `notes/18`) + scoring → buang kandidat dari cuplikan pembuka (`notes/17`) →
+**forced alignment per klip** (Word timing = precise, paket `align`) →
 render klip 9:16 + burn .ass.
 
 Setiap job diakhiri **ringkasan waktu per tahap** (tabel monospace di terminal &
@@ -132,7 +134,9 @@ ada di artikel ditandai di bawah isiannya.
 | --- | --- |
 | config | Options, Layout (folder), ResolvePaths, konstanta bersama (NewsBox*, CardPhoto*, FrameSize) |
 | ffmpeg | ekstrak audio, clip + zoom/reframe (+ FacePlan), burn subtitle, Thumb, ExtractFrame |
-| face | pelacak wajah: YuNet lewat ONNX Runtime (purego, tanpa cgo) → rencana potong mode face/split/auto |
+| onnx | ONNX Runtime lewat purego (tanpa cgo): muat pustaka, sesi, Run — dipakai face & align |
+| face | pelacak wajah: YuNet (paket onnx) → rencana potong mode face/split/auto |
+| align | forced alignment: wav2vec2 CTC Indonesia (paket onnx) + Viterbi → waktu kata subtitle yang tepat |
 | transcribe | whisper-cli (-ojf), AI Studio, OpenAI-compatible; segmen + kata bertimestamp |
 | audio | baca WAV (PCM 16-bit) + RMS energi per hop |
 | segment | kandidat klip (incar durasi ideal, potong di kalimat/jeda) |
@@ -257,13 +261,28 @@ menimpa) lewat **purego, bukan cgo** — biner VPS tetap `CGO_ENABLED=0`, dan
 ONNX Runtime sendiri butuh glibc ≥ 2.28. Keduanya dipasang resep `face` di
 `internal/setup` (baris "Face tracker" di Requirements). Mode web mematikan
 tombol pasang, jadi di VPS kedua berkas itu disalin manual ke ToolsDir/ModelsDir.
-Model YuNet dikunci 640×640; `dynamicInput` membuka kuncinya di memori (berkas
+Pemanggil ONNX Runtime-nya paket bersama `onnx`. Model YuNet dikunci 640×640; `dynamicInput` membuka kuncinya di memori (berkas
 & sidik jarinya tetap). Hasilnya `ffmpeg.FacePlan` → `faceChain`. Kenop
 kalibrasi di kepala `face/plan.go`; `TestPlan*` dan `TestRenderModesManual`
 untuk mengujinya. Versi Python (`faces.py` + OpenCV) yang digantikannya
 diuji identik: deteksi sama persis dengan cv::FaceDetectorYN, rencana potong
 sama persis di 4 klip uji. purego dipaku v0.10.x: v0.11 menuntut Go 1.25.
 Pratinjau `/api/frame` melacak t−2..t+1 detik.
+
+**Waktu kata subtitle** (21 Desember 2026): `word_timing` = `precise` (bawaan)
+| `whisper`. Timestamp kata bawaan whisper kasar (podcast Wawancanda: rata-rata
+0,17 dtk terlalu cepat, 47/150 kata meleset > 0,3 dtk); AI Studio/API lebih
+kasar lagi (`spreadWords` membagi rata per huruf). `precise` = forced alignment
+ala WhisperX, dikerjakan Go: kata FINAL (sesudah koreksi LLM) diselaraskan ke
+audio klip terpilih oleh wav2vec2-large-xlsr-indonesian (Apache-2.0, ONNX int8,
+komponen "Caption aligner") + Viterbi CTC, sebelum .srt/.ass ditulis. Model ini
+hanya MENYELARASKAN — disuruh mentranskripsi sendiri ±80% katanya salah. MMS
+forced aligner ditolak: lisensinya non-komersial. Aturan yang diukur: audio
+TIDAK diambil melewati batas klip (kata terakhir melompat ke ucapan orang
+berikutnya), token "bintang" di kedua ujung menyerap ancang-ancang, potongan
+30 dtk + konteks 2 dtk (satu potongan utuh = ±2 GB untuk klip 2 menit). Bahasa
+selain `id` dan komponen yang belum terpasang = job berhenti di awal, tanpa
+fallback diam-diam. Klip 57 dtk ±4 dtk di mesin pengembang.
 
 ## Transkripsi: flag yang TIDAK boleh diubah sembarangan
 

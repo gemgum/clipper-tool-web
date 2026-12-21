@@ -6,60 +6,14 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"sync"
-	"unsafe"
 
-	"github.com/ebitengine/purego"
+	"github.com/gemgum/clipper/engine/internal/onnx"
 )
 
-// ORTVersion = rilis ONNX Runtime yang dipasang resep "face" (internal/setup).
-// Menaikkannya = menghitung ulang sha256 arsipnya di resep itu, satu paket.
-const ORTVersion = "1.32.0"
-
-// LibFile = pustaka ONNX Runtime di ToolsDir.
-const LibFile = "libonnxruntime.so." + ORTVersion
-
-// LibPath = letak pustaka ONNX Runtime: CLIPPER_ORT_LIB menang, lalu ToolsDir.
-func LibPath(toolsDir string) string {
-	if p := os.Getenv("CLIPPER_ORT_LIB"); p != "" {
-		return p
-	}
-	return filepath.Join(toolsDir, LibFile)
-}
-
-// ONNX Runtime dipanggil lewat C API-nya (tabel fungsi OrtApi) memakai purego,
-// bukan cgo: biner VPS dibangun CGO_ENABLED=0 (glibc VPS lebih tua), dan
-// purego tetap bisa dlopen tanpa cgo. Nomor di bawah = urutan fungsi di
-// struct OrtApi (onnxruntime_c_api.h); urutan itu hanya pernah DITAMBAH di
-// ujung, jadi tetap untuk versi API yang diminta.
-const ortAPIVersion = 16 // versi tabel minimum yang dipakai; pustaka >= 1.16
-
-var ort struct {
-	getErrorMessage func(st uintptr) uintptr
-	releaseStatus   func(st uintptr)
-	createEnv       func(level int32, id string, out *uintptr) uintptr
-	createSession   func(env uintptr, data unsafe.Pointer, n uintptr, opts uintptr, out *uintptr) uintptr
-	run             func(s, ro uintptr, in *uintptr, vals *uintptr, nin uintptr, out *uintptr, nout uintptr, outv *uintptr) uintptr
-	createOpts      func(out *uintptr) uintptr
-	createTensor    func(mi uintptr, data unsafe.Pointer, n uintptr, shape *int64, sl uintptr, typ int32, out *uintptr) uintptr
-	getData         func(v uintptr, out *unsafe.Pointer) uintptr
-	getShape        func(v uintptr, out *uintptr) uintptr
-	dimsCount       func(info uintptr, out *uintptr) uintptr
-	dims            func(info uintptr, out *int64, n uintptr) uintptr
-	createCPUMem    func(alloc, mem int32, out *uintptr) uintptr
-	releaseValue    func(v uintptr)
-	releaseShape    func(info uintptr)
-}
-
-// detector = satu sesi YuNet untuk seluruh proses. Sesi ONNX Runtime aman
-// dipakai banyak goroutine sekaligus (Run thread-safe).
-type detector struct {
-	sess, mem uintptr
-	in, out   []uintptr // nama masukan/keluaran sebagai C string
-	names     [][]byte  // penahan memori nama di atas
-}
+// detector = satu sesi YuNet untuk seluruh proses (paket onnx).
+type detector struct{ s *onnx.Session }
 
 var (
 	detMu  sync.Mutex
@@ -81,93 +35,17 @@ func loadDetector(lib, model string) (*detector, error) {
 	if err != nil {
 		return nil, fmt.Errorf("face model missing: put %s (opencv_zoo, face_detection_yunet) in %s", ModelFile, filepath.Dir(model))
 	}
-	h, err := dlopen(lib)
-	if err != nil {
-		return nil, fmt.Errorf("cannot load ONNX Runtime %s: %w", lib, err)
-	}
-	sym, err := dlsym(h, "OrtGetApiBase")
-	if err != nil {
-		return nil, fmt.Errorf("%s is not ONNX Runtime: %w", lib, err)
-	}
-	var apiBase func() uintptr
-	purego.RegisterFunc(&apiBase, sym)
-	var getAPI func(v uint32) uintptr
-	purego.RegisterFunc(&getAPI, *(*uintptr)(cptr(apiBase())))
-	tbl := getAPI(ortAPIVersion)
-	if tbl == 0 {
-		return nil, fmt.Errorf("ONNX Runtime at %s is too old (need 1.16 or newer)", lib)
-	}
-	fn := func(p any, i uintptr) {
-		purego.RegisterFunc(p, *(*uintptr)(unsafe.Add(cptr(tbl), i*unsafe.Sizeof(uintptr(0)))))
-	}
-	fn(&ort.getErrorMessage, 2)
-	fn(&ort.createEnv, 3)
-	fn(&ort.createSession, 8) // CreateSessionFromArray
-	fn(&ort.run, 9)
-	fn(&ort.createOpts, 10)
-	fn(&ort.createTensor, 49)
-	fn(&ort.getData, 51)
-	fn(&ort.dimsCount, 61)
-	fn(&ort.dims, 62)
-	fn(&ort.getShape, 65)
-	fn(&ort.createCPUMem, 69)
-	fn(&ort.releaseStatus, 93)
-	fn(&ort.releaseValue, 96)
-	fn(&ort.releaseShape, 99)
-
-	// Env, opsi, dan memori CPU hidup selama proses: tidak pernah dilepas.
-	d := &detector{}
-	var env, opts uintptr
-	if err := status(ort.createEnv(3, "clipper", &env)); err != nil { // 3 = ERROR saja
-		return nil, err
-	}
-	if err := status(ort.createOpts(&opts)); err != nil {
-		return nil, err
-	}
 	m, err := dynamicInput(raw)
 	if err != nil {
 		return nil, fmt.Errorf("face model %s: %w", model, err)
 	}
-	if err := status(ort.createSession(env, unsafe.Pointer(&m[0]), uintptr(len(m)), opts, &d.sess)); err != nil {
+	s, err := onnx.NewSession(lib, m)
+	if err != nil {
 		return nil, fmt.Errorf("face model %s: %w", model, err)
 	}
-	if err := status(ort.createCPUMem(1, 0, &d.mem)); err != nil { // arena, default
-		return nil, err
-	}
-	cstr := func(s string) uintptr {
-		b := append([]byte(s), 0)
-		d.names = append(d.names, b)
-		return uintptr(unsafe.Pointer(&b[0]))
-	}
-	d.in = []uintptr{cstr("input")}
-	for _, k := range []string{"cls", "obj", "bbox", "kps"} {
-		for _, s := range strides {
-			d.out = append(d.out, cstr(fmt.Sprintf("%s_%d", k, s)))
-		}
-	}
-	detOne = d
-	return d, nil
+	detOne = &detector{s}
+	return detOne, nil
 }
-
-func status(st uintptr) error {
-	if st == 0 {
-		return nil
-	}
-	defer ort.releaseStatus(st)
-	return errors.New("onnxruntime: " + goString(ort.getErrorMessage(st)))
-}
-
-func goString(p uintptr) string {
-	var b []byte
-	for q := cptr(p); *(*byte)(q) != 0; q = unsafe.Add(q, 1) {
-		b = append(b, *(*byte)(q))
-	}
-	return string(b)
-}
-
-// cptr = alamat milik C (bukan memori Go) sebagai unsafe.Pointer. Lewat
-// variabel supaya go vet tidak salah membacanya sebagai pointer Go yang hilang.
-func cptr(p uintptr) unsafe.Pointer { return *(*unsafe.Pointer)(unsafe.Pointer(&p)) }
 
 var strides = []int{8, 16, 32}
 
@@ -195,59 +73,20 @@ func (d *detector) detect(bgr []byte, w, h int, blob []float32, thr float64) ([]
 			blob[2*plane+o] = float32(row[x*3+2])
 		}
 	}
-	shape := []int64{1, 3, int64(ph), int64(pw)}
-	var in uintptr
-	if err := status(ort.createTensor(d.mem, unsafe.Pointer(&blob[0]), uintptr(len(blob)*4), &shape[0], 4, 1, &in)); err != nil { // 1 = float
-		return nil, err
+	var names []string
+	for _, k := range []string{"cls", "obj", "bbox", "kps"} {
+		for _, s := range strides {
+			names = append(names, fmt.Sprintf("%s_%d", k, s))
+		}
 	}
-	defer ort.releaseValue(in)
-	outs := make([]uintptr, len(d.out))
-	err := status(ort.run(d.sess, 0, &d.in[0], &in, 1, &d.out[0], uintptr(len(d.out)), &outs[0]))
-	runtime.KeepAlive(blob)
-	runtime.KeepAlive(d)
+	outs, err := d.s.Run("input", blob, []int64{1, 3, int64(ph), int64(pw)}, names...)
 	if err != nil {
 		return nil, err
-	}
-	defer func() {
-		for _, v := range outs {
-			if v != 0 {
-				ort.releaseValue(v)
-			}
-		}
-	}()
-	tensor := func(i int) ([]float32, error) {
-		var p unsafe.Pointer
-		var info, n uintptr
-		if err := status(ort.getData(outs[i], &p)); err != nil {
-			return nil, err
-		}
-		if err := status(ort.getShape(outs[i], &info)); err != nil {
-			return nil, err
-		}
-		defer ort.releaseShape(info)
-		if err := status(ort.dimsCount(info, &n)); err != nil || n == 0 {
-			return nil, fmt.Errorf("face model: bad output shape: %v", err)
-		}
-		dim := make([]int64, n)
-		if err := status(ort.dims(info, &dim[0], n)); err != nil {
-			return nil, err
-		}
-		cnt := int64(1)
-		for _, v := range dim {
-			cnt *= v
-		}
-		return unsafe.Slice((*float32)(p), cnt), nil
 	}
 	var found []box
 	ns := len(strides)
 	for si, stride := range strides {
-		var t [4][]float32
-		for k := range t {
-			if t[k], err = tensor(k*ns + si); err != nil {
-				return nil, err
-			}
-		}
-		cls, obj, bb, kp := t[0], t[1], t[2], t[3]
+		cls, obj, bb, kp := outs[si].Data, outs[ns+si].Data, outs[2*ns+si].Data, outs[3*ns+si].Data
 		cols, rows := pw/stride, ph/stride
 		if len(cls) < rows*cols || len(bb) < rows*cols*4 || len(kp) < rows*cols*10 {
 			return nil, fmt.Errorf("face model: output %d is smaller than %dx%d", stride, cols, rows)

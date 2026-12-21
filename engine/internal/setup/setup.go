@@ -21,9 +21,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gemgum/clipper/engine/internal/align"
 	"github.com/gemgum/clipper/engine/internal/capture"
 	"github.com/gemgum/clipper/engine/internal/config"
 	"github.com/gemgum/clipper/engine/internal/face"
+	"github.com/gemgum/clipper/engine/internal/onnx"
 )
 
 // Kind komponen — menentukan bentuk barisnya di halaman Requirements.
@@ -178,6 +180,7 @@ func Status(l config.Layout) []Component {
 		whisperStatus(l),
 		ytdlpStatus(l),
 		faceStatus(l),
+		alignerStatus(l),
 	}
 	for _, m := range Models {
 		p := ModelPath(l, m.Name)
@@ -351,49 +354,61 @@ func ytdlpStatus(l config.Layout) Component {
 	return c
 }
 
-// faceStatus memeriksa pelacak wajah: pustaka ONNX Runtime + model YuNet.
-// Opsional, hanya untuk reframe face/split/auto.
+// faceStatus memeriksa pelacak wajah: ONNX Runtime + model YuNet. Opsional,
+// hanya untuk reframe face/split/auto.
 func faceStatus(l config.Layout) Component {
-	c := Component{
-		ID: "face", Name: "Face tracker", Kind: KindTool,
-		Detail:      "Follows faces for the Follow face, Split and Auto framing. ONNX Runtime + the YuNet face model.",
-		Size:        "~14 MB",
-		Installable: ortRecipe() != nil,
-		Hint:        "No ready-made build for this system: set CLIPPER_ORT_LIB to an ONNX Runtime 1.16+ library and put " + face.ModelFile + " in the models folder.",
-		URL:         "https://github.com/microsoft/onnxruntime/releases",
-	}
-	lib := face.LibPath(l.ToolsDir)
+	return ortStatus(l, Component{
+		ID: "face", Name: "Face tracker", Kind: KindTool, Size: "~14 MB",
+		Detail: "Follows faces for the Follow face, Split and Auto framing. ONNX Runtime + the YuNet face model.",
+	}, face.ModelFile)
+}
+
+// alignerStatus memeriksa penyelaras subtitle: ONNX Runtime + model wav2vec2
+// bahasa Indonesia. Dibutuhkan Word timing = Precise (bawaan).
+func alignerStatus(l config.Layout) Component {
+	return ortStatus(l, Component{
+		ID: "aligner", Name: "Caption aligner", Kind: KindTool, Size: "~330 MB",
+		Detail: "Times every subtitle word to the speech (Word timing: Precise). ONNX Runtime + an Indonesian speech model.",
+	}, align.ModelFile)
+}
+
+// ortStatus = baris komponen yang berupa ONNX Runtime + satu model di ModelsDir.
+func ortStatus(l config.Layout, c Component, model string) Component {
+	c.Installable = ortRecipe() != nil
+	c.Hint = "No ready-made build for this system: set CLIPPER_ORT_LIB to an ONNX Runtime 1.16+ library and put " + model + " in the models folder."
+	c.URL = "https://github.com/microsoft/onnxruntime/releases"
+	lib := onnx.LibPath(l.ToolsDir)
 	_, errLib := os.Stat(lib)
-	_, errModel := os.Stat(filepath.Join(l.ModelsDir, face.ModelFile))
+	_, errModel := os.Stat(filepath.Join(l.ModelsDir, model))
 	switch {
 	case errLib == nil && errModel == nil:
 		c.Installed, c.Path = true, lib
 	case errLib == nil:
-		c.Detail += " The face model is missing."
+		c.Detail += " The model is missing."
 	case errModel == nil:
 		c.Detail += " ONNX Runtime is missing."
 	}
 	return c
 }
 
-// installFace memasang pustaka ONNX Runtime lalu model YuNet (bila belum ada).
-func installFace(ctx context.Context, l config.Layout, onProgress func(Progress)) error {
+// installORTModel memasang pustaka ONNX Runtime lalu satu model (bila belum ada).
+func installORTModel(ctx context.Context, l config.Layout, model string, srcs []source, what string, onProgress func(Progress)) error {
 	hint := "set CLIPPER_ORT_LIB to an ONNX Runtime library from github.com/microsoft/onnxruntime/releases"
 	if err := installRecipe(ctx, l, ortRecipe(), "ONNX Runtime", hint, onProgress); err != nil {
 		return err
 	}
-	dest := filepath.Join(l.ModelsDir, face.ModelFile)
+	dest := filepath.Join(l.ModelsDir, model)
 	if _, err := os.Stat(dest); err == nil {
 		return nil
 	}
 	if err := os.MkdirAll(l.ModelsDir, 0o755); err != nil {
 		return err
 	}
-	onProgress(Progress{Message: "Downloading the face model…"})
-	if err := downloadAny(ctx, faceModelSources(), dest, onProgress); err != nil {
+	onProgress(Progress{Message: "Downloading the " + what + " model…"})
+	if err := downloadAny(ctx, srcs, dest, onProgress); err != nil {
 		return err
 	}
-	onProgress(Progress{Value: 1, Message: "Face tracker is ready."})
+	onProgress(Progress{Value: 1, Message: what + " is ready."})
 	return nil
 }
 
@@ -441,7 +456,9 @@ func Install(ctx context.Context, l config.Layout, id string, onProgress func(Pr
 	case "yt-dlp":
 		return installRecipe(ctx, l, ytdlpRecipe(), "yt-dlp", "download it from github.com/yt-dlp/yt-dlp/releases", onProgress)
 	case "face":
-		return installFace(ctx, l, onProgress)
+		return installORTModel(ctx, l, face.ModelFile, faceModelSources(), "Face tracker", onProgress)
+	case "aligner":
+		return installORTModel(ctx, l, align.ModelFile, alignModelSources(), "Caption aligner", onProgress)
 	case "ollama", "chrome":
 		return fmt.Errorf("%s is a separate application: install it yourself, then press Refresh", id)
 	}

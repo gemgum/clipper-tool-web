@@ -1,10 +1,9 @@
 // Package face melacak wajah di satu klip dan menghasilkan rencana potong
 // (ffmpeg.FacePlan) untuk mode reframe face/split/auto.
 //
-// Deteksi wajah = model YuNet (OpenCV Zoo) yang dijalankan ONNX Runtime lewat
-// purego (onnx.go) — tanpa Python dan tanpa cgo, jadi biner statis VPS tetap
-// bisa dibangun CGO_ENABLED=0. Satu-satunya dependency engine ini; komponennya
-// (pustaka + model) dipasang resep "face" di internal/setup.
+// Deteksi wajah = model YuNet (OpenCV Zoo) yang dijalankan ONNX Runtime
+// (paket onnx, purego) — tanpa Python dan tanpa cgo. Komponennya (pustaka +
+// model) dipasang resep "face" di internal/setup.
 package face
 
 import (
@@ -12,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/gemgum/clipper/engine/internal/ffmpeg"
+	"github.com/gemgum/clipper/engine/internal/onnx"
 )
 
 // ModelFile = model YuNet di ModelsDir. Sumber:
@@ -33,7 +33,7 @@ type Request struct {
 // sebabnya (notes/12): mode wajah yang diminta tidak diam-diam diganti potong
 // tengah.
 func Plan(ctx context.Context, r Request) (*ffmpeg.FacePlan, error) {
-	d, err := loadDetector(LibPath(r.ToolsDir), filepath.Join(r.ModelsDir, ModelFile))
+	d, err := loadDetector(onnx.LibPath(r.ToolsDir), filepath.Join(r.ModelsDir, ModelFile))
 	if err != nil {
 		return nil, err
 	}

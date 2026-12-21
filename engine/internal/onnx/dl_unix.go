@@ -1,6 +1,6 @@
 //go:build linux || darwin || freebsd
 
-package face
+package onnx
 
 import "github.com/ebitengine/purego"
 

@@ -112,6 +112,10 @@ const en = {
     "Speech recognition leaves dialogue dashes, misplaced punctuation and misheard words behind",
   transcriptFixNeedsLLM:
     "Needs an LLM. If unreachable the job stops. Untick to use the raw transcript.",
+  wordTiming: "Word timing",
+  wordTimingPrecise: "Precise",
+  wordTimingWhisper: "Whisper",
+  wordTimingNote: "Precise lines every word up with the speech. Needs the Caption aligner (Indonesian).",
   terms: "Names & terms",
   termsPlaceholder: "People's names, local words, abbreviations",
   modelNeedsDownload: "needs download",
@@ -1255,6 +1259,10 @@ const id: Record<MessageKey, string> = {
     "Pengenalan suara menyisakan tanda hubung dialog, tanda baca salah tempat, dan kata salah dengar",
   transcriptFixNeedsLLM:
     "Butuh LLM. Bila tak terjangkau job berhenti. Hilangkan centang untuk transkrip mentah.",
+  wordTiming: "Waktu kata",
+  wordTimingPrecise: "Tepat",
+  wordTimingWhisper: "Whisper",
+  wordTimingNote: "Tepat menyelaraskan tiap kata dengan ucapan. Butuh Caption aligner (bahasa Indonesia).",
   terms: "Nama & istilah",
   termsPlaceholder: "Nama orang, kata daerah, singkatan",
   modelNeedsDownload: "perlu unduh",

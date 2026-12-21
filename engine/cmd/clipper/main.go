@@ -181,6 +181,10 @@ Usage:
                regional language, and abbreviations. Whisper writes down the
                nearest word it does know instead, so the correction step uses
                this list to put them back. Needs -transcript-fix on.
+  -word-timing precise|whisper — precise (default) re-times every subtitle word
+               to the clip's speech with the Caption aligner (Indonesian only;
+               install it from Settings → Programs & models); whisper keeps the
+               transcriber's own, rougher word times.
   -watermark       PNG/JPEG banner burned into every clip — your account watermark.
                Only reaches the burned-in file; the clean file stays clean.
   -watermark-x -watermark-y  centre of the watermark in the 1080x1920 placement space
@@ -235,6 +239,7 @@ func cmdRun(layout config.Layout, args []string) {
 	provider := fs.String("provider", opts.Provider, "")
 	ollamaModel := fs.String("ollama-model", opts.OllamaModel, "")
 	transcriptFix := fs.String("transcript-fix", opts.TranscriptFix, "")
+	wordTiming := fs.String("word-timing", opts.WordTiming, "")
 	terms := fs.String("terms", "", "")
 	duration := fs.String("duration", opts.DurationPreset, "")
 	maxClips := fs.Int("max", opts.MaxClips, "")
@@ -276,6 +281,7 @@ func cmdRun(layout config.Layout, args []string) {
 	opts.Provider = *provider
 	opts.OllamaModel = *ollamaModel
 	opts.TranscriptFix = *transcriptFix
+	opts.WordTiming = *wordTiming
 	opts.Terms = correct.ParseTerms(*terms)
 	opts.DurationPreset = *duration
 	opts.MaxClips = *maxClips
@@ -714,7 +720,7 @@ func splitInput(args []string) (input string, flagArgs []string) {
 		"-resolution": true, "-quality": true, "-background": true, "-zoom": true,
 		"-sub-mode": true, "-sub-speed": true, "-save": true, "-duration": true,
 		"-provider": true, "-ollama-model": true, "-transcript-fix": true,
-		"-terms": true,
+		"-terms": true, "-word-timing": true,
 		// Tanpa entri di sini, "clipper run -watermark logo.png video.mp4" membaca
 		// logo.png sebagai path videonya — flag bernilai yang lupa didaftarkan
 		// tidak gagal, ia diam-diam mencuri argumen positional berikutnya.

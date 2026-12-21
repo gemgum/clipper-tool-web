@@ -75,6 +75,9 @@ func (p *Pipeline) Run(ctx context.Context, jobID, input, workDir, outDir string
 	if err := p.transcriberReady(); err != nil {
 		return nil, err
 	}
+	if _, err := p.aligner(); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -480,6 +483,12 @@ func (p *Pipeline) renderClip(ctx context.Context, input, outDir, tmpDir string,
 	txt := filepath.Join(outDir, cl.ID+".txt")
 	if err := subtitle.WriteText(txt, segs, cl.Start); err == nil {
 		cl.TranscriptTXT = txt
+	}
+	// Word timing = precise: waktu kata diselaraskan ke audio klip ini
+	// (paket align) sebelum .srt/.ass ditulis.
+	segs, err := p.alignSegments(ctx, input, segs, cl.Start, cl.End)
+	if err != nil {
+		return err
 	}
 
 	enc := ffmpeg.EncodeOpts{

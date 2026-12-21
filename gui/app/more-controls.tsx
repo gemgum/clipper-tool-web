@@ -77,6 +77,7 @@ export default function MoreControls(p: {
   engine: string; setEngine: (v: string) => void;
   llmModel: string; setLlmModel: React.Dispatch<React.SetStateAction<string>>;
   transcriptFix: boolean; setTranscriptFix: (v: boolean) => void;
+  wordTiming: string; setWordTiming: (v: string) => void;
   terms: string; setTerms: (v: string) => void;
   // keluaran
   resolution: string; setResolution: (v: string) => void;
@@ -204,6 +205,9 @@ export default function MoreControls(p: {
           {/* Istilah hanya dipakai tahap koreksi: tanpa koreksi barisnya mati, tidak hilang. */}
           {row("terms",
             <input id="terms" value={p.terms} placeholder={t("termsPlaceholder")} onChange={(e) => p.setTerms(e.target.value)} />, undefined, !p.transcriptFix)}
+          {row("wordTiming", <Segmented label={t("wordTiming")} value={p.wordTiming} onChange={p.setWordTiming} options={[
+            { value: "precise", name: t("wordTimingPrecise") }, { value: "whisper", name: t("wordTimingWhisper") },
+          ]} />, t("wordTimingNote"))}
         </>;
       case "ai":
         return <>

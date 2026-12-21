@@ -69,6 +69,7 @@ export default function Home() {
   const [engine, setEngine] = useState("ollama");
   const [llmModel, setLlmModel] = useState("");
   const [transcriptFix, setTranscriptFix] = useState(true);
+  const [wordTiming, setWordTiming] = useState("precise");
   const [terms, setTerms] = useState("");
   const [durationPreset, setDurationPreset] = useState("auto");
   // Nilai bawaan DESIGN.md §13. Isian tersimpan (useRestore) tetap menang.
@@ -229,6 +230,7 @@ export default function Home() {
       if (s.engine) setEngine(s.engine);
       if (s.llmModel) setLlmModel(s.llmModel);
       if (typeof s.transcriptFix === "boolean") setTranscriptFix(s.transcriptFix);
+      if (s.wordTiming === "precise" || s.wordTiming === "whisper") setWordTiming(s.wordTiming);
       if (typeof s.terms === "string") setTerms(s.terms);
       if (s.durationPreset) setDurationPreset(s.durationPreset);
       if (s.maxClips) setMaxClips(s.maxClips);
@@ -250,9 +252,9 @@ export default function Home() {
 
   // Simpan preset setiap kali setelan berubah.
   useEffect(() => {
-    const preset = { resolution, quality, reframe, background, zoom, fps, engine, llmModel, transcriptFix, terms, durationPreset, maxClips, subFont, subSize, subColor, subOutline, subBox, subUpper, subFx, subMode, subHighlight, subSpeed, platform, saveMode };
+    const preset = { resolution, quality, reframe, background, zoom, fps, engine, llmModel, transcriptFix, wordTiming, terms, durationPreset, maxClips, subFont, subSize, subColor, subOutline, subBox, subUpper, subFx, subMode, subHighlight, subSpeed, platform, saveMode };
     try { localStorage.setItem("clipper.preset", JSON.stringify(preset)); } catch {}
-  }, [resolution, quality, reframe, background, zoom, fps, engine, llmModel, transcriptFix, terms, durationPreset, maxClips, subFont, subSize, subColor, subOutline, subBox, subUpper, subFx, subMode, subHighlight, subSpeed, platform, saveMode]);
+  }, [resolution, quality, reframe, background, zoom, fps, engine, llmModel, transcriptFix, wordTiming, terms, durationPreset, maxClips, subFont, subSize, subColor, subOutline, subBox, subUpper, subFx, subMode, subHighlight, subSpeed, platform, saveMode]);
 
   // Pulihkan log job TERAKHIR, lalu sambung ulang bila ia masih berjalan.
   //
@@ -314,7 +316,7 @@ export default function Home() {
   // ditarik ulang saat halaman dibuka.
   useKeep("clips", {
     outputDir, model, resolution, quality, reframe, background, zoom, fps,
-    durationPreset, maxClips, saveMode, transcriptFix, terms,
+    durationPreset, maxClips, saveMode, transcriptFix, wordTiming, terms,
     engine, llmModel,
     subFont, subSize, subX, subY, subColor, subOutline, subBox, subUpper, subFx, subMode, subHighlight, subSpeed,
     timed, mark: { watermark: m.watermark, logos: m.logos, logoOn: m.logoOn },
@@ -335,6 +337,7 @@ export default function Home() {
     set(setMaxClips, v.maxClips);
     set(setSaveMode, v.saveMode);
     set(setTranscriptFix, v.transcriptFix);
+    set(setWordTiming, v.wordTiming);
     set(setTerms, v.terms);
     set(setEngine, v.engine);
     set(setLlmModel, v.llmModel);
@@ -474,6 +477,7 @@ export default function Home() {
             provider: engine,
             llm_model: llmModel, ollama_model: llmModel,
             transcript_fix: transcriptFix ? "on" : "off",
+            word_timing: wordTiming,
             terms: terms.split(/[,;\n]/).map((v) => v.trim()).filter(Boolean),
             duration_preset: durationPreset, max_clips: Number(maxClips), output_dir: outputDir,
             // Batas manual (bukan auto/30/60): klip incar 60–100% batasnya.
@@ -489,7 +493,7 @@ export default function Home() {
       }, t("errCreateJob"));
       setJobId(data.id); addLog(t("logJobCreated", { id: data.id }));
     } catch (e: any) { setError(e.message); setBusy(false); addLog(`⚠ ${e.message}`); }
-  }, [path, engine, llmModel, model, transcriber, resolution, quality, reframe, background, zoom, fps, engine, llmModel, transcriptFix, terms, durationPreset, maxClips, outputDir, subFont, subSize, subX, subY, subColor, subOutline, subBox, subUpper, subFx, subMode, subHighlight, subSpeed, saveMode, m.eff, addLog, fontManual, fontCheck, t]);
+  }, [path, engine, llmModel, model, transcriber, resolution, quality, reframe, background, zoom, fps, engine, llmModel, transcriptFix, wordTiming, terms, durationPreset, maxClips, outputDir, subFont, subSize, subX, subY, subColor, subOutline, subBox, subUpper, subFx, subMode, subHighlight, subSpeed, saveMode, m.eff, addLog, fontManual, fontCheck, t]);
 
   const cancel = useCallback(async () => {
     if (!jobId) return;
@@ -759,6 +763,7 @@ export default function Home() {
               model={model} setModel={setModel} models={models} transcriber={transcriber}
               engine={engine} setEngine={setEngine} llmModel={llmModel} setLlmModel={setLlmModel}
               transcriptFix={transcriptFix} setTranscriptFix={setTranscriptFix} terms={terms} setTerms={setTerms}
+              wordTiming={wordTiming} setWordTiming={setWordTiming}
               resolution={resolution} setResolution={setResolution} quality={quality} setQuality={setQuality}
               fps={fps} setFps={setFps} outputDir={outputDir} setOutputDir={setOutputDir} onPickOut={() => setPicker("out")}
               fonts={fonts} subFont={subFont} setSubFont={setSubFont} fontManual={fontManual} setFontManual={setFontManual}

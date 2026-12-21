@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/gemgum/clipper/engine/internal/face"
+	"github.com/gemgum/clipper/engine/internal/onnx"
 )
 
 // source = satu alamat unduhan beserta sidik jari isi yang diharapkan.
@@ -141,9 +142,9 @@ func ytdlpRecipe() *recipe {
 
 // ortRecipe: ONNX Runtime resmi Microsoft untuk pelacak wajah (paket face).
 // Hanya pustakanya yang diambil; symlink .so/.so.1 tidak dibutuhkan karena
-// engine memuatnya dengan nama lengkap (face.LibFile).
+// engine memuatnya dengan nama lengkap (onnx.LibFile).
 func ortRecipe() *recipe {
-	base := "https://github.com/microsoft/onnxruntime/releases/download/v" + face.ORTVersion + "/onnxruntime-linux-"
+	base := "https://github.com/microsoft/onnxruntime/releases/download/v" + onnx.ORTVersion + "/onnxruntime-linux-"
 	var arch, sum string
 	switch runtime.GOOS + "/" + runtime.GOARCH {
 	case "linux/amd64":
@@ -153,8 +154,8 @@ func ortRecipe() *recipe {
 	default:
 		return nil
 	}
-	return &recipe{kind: "tar.gz", want: []string{face.LibFile},
-		sources: []source{{base + arch + "-" + face.ORTVersion + ".tgz", sum}}}
+	return &recipe{kind: "tar.gz", want: []string{onnx.LibFile},
+		sources: []source{{base + arch + "-" + onnx.ORTVersion + ".tgz", sum}}}
 }
 
 // faceModelSources = model YuNet, dipaku ke satu commit repo HuggingFace OpenCV
@@ -162,6 +163,15 @@ func ortRecipe() *recipe {
 func faceModelSources() []source {
 	const sum = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
 	tail := "/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/" + face.ModelFile
+	return []source{{"https://huggingface.co" + tail, sum}, {"https://hf-mirror.com" + tail, sum}}
+}
+
+// alignModelSources = model penyelaras subtitle (paket align):
+// indonesian-nlp/wav2vec2-large-xlsr-indonesian (Apache-2.0) versi ONNX int8,
+// dipaku ke satu commit repo konversinya.
+func alignModelSources() []source {
+	const sum = "5e40e9e6fb5c8a6fd672b1561e69dbb8d21d5491ec4e7019a961e53cae35fe73"
+	tail := "/nauvalwastaken/wav2vec2-large-xlsr-indonesian-onnx/resolve/6d496466e44dd1d422fc53a413a39f45a9f66c4a/onnx/model_quantized.onnx"
 	return []source{{"https://huggingface.co" + tail, sum}, {"https://hf-mirror.com" + tail, sum}}
 }
 

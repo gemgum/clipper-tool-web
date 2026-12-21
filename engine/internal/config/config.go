@@ -114,6 +114,17 @@ const (
 	TranscriptFixOff = "off"
 )
 
+// Waktu kata subtitle. precise = kata-kata final (sesudah koreksi) diselaraskan
+// ulang ke audio klip oleh paket align (forced alignment); whisper = timestamp
+// bawaan mesin transkripsi (kasar: rata-rata 0,17 dtk terlalu cepat di
+// whisper, dibagi rata per huruf di AI Studio/API). precise butuh komponen
+// "Caption aligner"; bila belum terpasang job berhenti dengan pesan, tidak
+// diam-diam memakai whisper (notes/12).
+const (
+	WordTimingPrecise = "precise"
+	WordTimingWhisper = "whisper"
+)
+
 // Paths ke binary & folder yang dipakai engine. Folder-foldernya berasal dari
 // Layout — lihat layout.go untuk alasan pemisahannya.
 type Paths struct {
@@ -235,6 +246,7 @@ type Options struct {
 	TargetMin      float64   `json:"target_min"`
 	TargetMax      float64   `json:"target_max"`
 	TranscriptFix  string    `json:"transcript_fix"` // on | off (default on)
+	WordTiming     string    `json:"word_timing"`    // precise | whisper (default precise)
 	// Terms adalah ejaan baku nama & istilah khas video ini, dipakai tahap
 	// koreksi untuk menarik salah dengar ke ejaan yang benar. Whisper tidak
 	// mengenal nama daerah atau istilah Jawa, jadi ia menuliskannya sebagai kata
@@ -273,6 +285,7 @@ func DefaultOptions() Options {
 		MaxClips:       10,
 		DurationPreset: "auto",
 		TranscriptFix:  TranscriptFixOn,
+		WordTiming:     WordTimingPrecise,
 		// ollama, bukan claude: bawaan yang memanggil API berbayar adalah
 		// bawaan yang salah. Dulu "claude", dan akibatnya mode offline pun ikut
 		// memanggilnya.
@@ -419,6 +432,13 @@ func (o *Options) Validate() error {
 		// Permintaan lama tidak mengenal field ini; koreksi menyala kecuali
 		// dimatikan secara eksplisit.
 		o.TranscriptFix = d.TranscriptFix
+	}
+	switch o.WordTiming {
+	case WordTimingPrecise, WordTimingWhisper:
+	case "":
+		o.WordTiming = d.WordTiming
+	default:
+		return fmt.Errorf("unknown word timing %q: choose precise or whisper", o.WordTiming)
 	}
 	// Preset durasi → target min/max (bila target belum diisi manual).
 	if o.TargetMin <= 0 || o.TargetMax <= 0 {
