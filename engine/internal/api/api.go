@@ -169,6 +169,8 @@ func (s *Server) Handler() http.Handler {
 	// (lihat reveal.go).
 	mux.HandleFunc("POST /api/jobs/{id}/clips/{clip}/reveal", s.webOff(s.revealClip))
 	mux.HandleFunc("DELETE /api/jobs/{id}/clips/{clip}", s.deleteClip)
+	mux.HandleFunc("GET /api/trash", s.listTrash)
+	mux.HandleFunc("POST /api/trash/{id}/restore", s.restoreTrash)
 	// Kartu berita (tab kedua di GUI).
 	mux.HandleFunc("GET /api/news/feeds", s.newsFeeds)
 	mux.HandleFunc("GET /api/news/list", s.newsList)
@@ -1881,45 +1883,44 @@ func (s *Server) ollamaPing(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// deleteClip membuang SEMUA berkas milik satu klip: video berjenis apa pun,
-// .srt, dan .txt pendampingnya.
+// deleteClip memindahkan SEMUA berkas milik satu klip (video berjenis apa
+// pun, .srt, .txt pendampingnya) ke tempat sampah dan membuang klipnya dari
+// job. Bisa dipulihkan selama 7 hari (job.TrashClip, restoreTrash).
 //
-// Berkas pendampingnya ikut dibuang, dan itu disengaja: menyisakan .srt tanpa
+// Berkas pendampingnya ikut, dan itu disengaja: menyisakan .srt tanpa
 // videonya berarti folder keluaran penuh yatim yang tidak bisa dipakai siapa
 // pun — dan pengguna yang menekan "hapus" bermaksud membuang klipnya, bukan
 // sebagian dari klipnya.
 func (s *Server) deleteClip(w http.ResponseWriter, r *http.Request) {
-	j, ok := s.mgr.Get(r.PathValue("id"))
-	if !ok {
-		writeErr(w, 404, "job not found")
+	id, err := s.mgr.TrashClip(r.PathValue("id"), r.PathValue("clip"))
+	if errors.Is(err, os.ErrNotExist) {
+		writeErr(w, 404, "clip not found")
 		return
 	}
-	clipID := r.PathValue("clip")
-	snap := j.Snapshot()
-	for _, cl := range snap.Clips {
-		if cl.ID != clipID {
-			continue
-		}
-		removed := 0
-		for _, p := range []string{cl.VideoPath, cl.VideoPathRaw, cl.SubtitleSRT, cl.TranscriptTXT} {
-			if p == "" {
-				continue
-			}
-			if err := os.Remove(p); err == nil {
-				removed++
-			} else if !os.IsNotExist(err) {
-				writeErr(w, 500, "could not delete "+filepath.Base(p)+": "+err.Error())
-				return
-			}
-		}
-		j.ForgetClip(clipID)
-		// Riwayat di disk ikut diperbarui, kalau tidak klip yang barusan
-		// dihapus muncul lagi begitu aplikasi dibuka ulang.
-		s.mgr.Persist(j.ID)
-		writeJSON(w, 200, map[string]any{"ok": true, "removed": removed})
+	if err != nil {
+		writeErr(w, 500, err.Error())
 		return
 	}
-	writeErr(w, 404, "clip not found")
+	writeJSON(w, 200, map[string]any{"ok": true, "trash_id": id})
+}
+
+// listTrash = klip di tempat sampah (terbaru dulu); yang lewat 7 hari disapu.
+func (s *Server) listTrash(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, s.mgr.Trash())
+}
+
+// restoreTrash mengembalikan satu klip dari tempat sampah ke job-nya.
+func (s *Server) restoreTrash(w http.ResponseWriter, r *http.Request) {
+	err := s.mgr.RestoreClip(r.PathValue("id"))
+	if errors.Is(err, os.ErrNotExist) {
+		writeErr(w, 404, "that clip is no longer in the trash")
+		return
+	}
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
 // cardEntry adalah satu kartu yang pernah disimpan.

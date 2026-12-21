@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 
@@ -519,6 +520,14 @@ func (j *Job) ForgetClip(id string) {
 		}
 	}
 	j.Clips = out
+}
+
+// AddClip mengembalikan klip ke daftar job (dari tempat sampah), urut ID.
+func (j *Job) AddClip(c types.Clip) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.Clips = append(j.Clips, c)
+	sort.Slice(j.Clips, func(a, b int) bool { return j.Clips[a].ID < j.Clips[b].ID })
 }
 
 func (j *Job) Snapshot() JobView {

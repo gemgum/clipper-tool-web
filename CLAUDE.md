@@ -181,7 +181,11 @@ Kode baru: **jangan pernah menyusun path dari root proyek.** Pakai
 **Berkas sementara wajib dibersihkan.** Pola yang dipakai: tulis ke nama
 sementara lalu ganti nama, dan buang nama sementaranya bila gagal
 (`thumbFile`, `writeFileAtomic`); folder kerja dengan `defer os.RemoveAll`.
-Cache berumur: `newsimg` & `thumbs` 7 hari, folder pratinjau kartu 24 jam,
+Klip yang dihapus dari History masuk **tempat sampah** `<DataDir>/trash/`
+(paket `job`, `trash.go`): berkasnya DIPINDAH bersama manifest asal-usulnya,
+bisa dipulihkan ke letak semula 7 hari (chip "Trash" di History + tombol
+Urungkan), tercatat di log job, lalu disapu. Kartu berita masih dihapus
+permanen. Cache berumur: `newsimg` & `thumbs` 7 hari, folder pratinjau kartu 24 jam,
 unggahan yang tak pernah dipakai 48 jam, `job_*/tmp` dibuang saat job selesai
 dan saat engine mulai. Yang belum punya batas umur: hasil klip `job_*` (tetap
 ada walau job dihapus dari History), unggahan milik job gagal, dan cache

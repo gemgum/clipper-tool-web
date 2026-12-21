@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gemgum/clipper/engine/internal/types"
 )
@@ -69,6 +70,7 @@ func (m *Manager) load() {
 	for _, d := range tmps {
 		_ = os.RemoveAll(d)
 	}
+	m.sweepTrash(time.Now())
 	entries, err := os.ReadDir(m.jobsDir())
 	if err != nil {
 		return

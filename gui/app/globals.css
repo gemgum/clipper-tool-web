@@ -3059,7 +3059,8 @@ dialog.hi-zoom::backdrop { background: rgb(0 0 0 / 60%); }
 /* Konfirmasi milik aplikasi (confirm.tsx), pengganti window.confirm(). */
 dialog.app-confirm { width: min(420px, 92vw); padding: 22px 22px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); color: var(--text); box-shadow: var(--e-3, 0 12px 32px rgb(0 0 0 / 25%)); }
 dialog.app-confirm::backdrop { background: rgb(0 0 0 / 50%); }
-dialog.app-confirm p { margin: 0 0 18px; font-size: 15px; line-height: 1.45; }
+/* pre-line: konfirmasi hapus menyebut daftar klipnya, satu per baris. */
+dialog.app-confirm p { margin: 0 0 18px; font-size: 15px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; }
 .app-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 dialog.hi-zoom[open] { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 dialog.hi-zoom img { display: block; max-height: calc(100vh - 140px); max-width: 100%; object-fit: contain; border-radius: 8px; }

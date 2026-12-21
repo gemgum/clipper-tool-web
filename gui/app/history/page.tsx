@@ -46,6 +46,8 @@ type CapRes = { files: { name: string; txt?: string; error?: string }[] };
 type WmRes = { files: { name: string; output?: string; error?: string }[] };
 
 type Kind = "clips" | "cards" | "writer" | "captions" | "watermark";
+// Klip di tempat sampah engine (GET /api/trash): bisa dipulihkan 7 hari.
+type TrashItem = { id: string; job_id: string; input: string; clip: Clip; deleted_at: string; until: string };
 type Entry = {
   key: string; kind: Kind; status: string; created: string; title: string;
   job?: Job; card?: Card; post?: BG<PostRes>; cap?: BG<CapRes>; wm?: BG<WmRes>;
@@ -69,8 +71,14 @@ export default function HistoryPage() {
   const [posts, setPosts] = useState<BG<PostRes>[]>([]);
   const [caps, setCaps] = useState<BG<CapRes>[]>([]);
   const [wms, setWms] = useState<BG<WmRes>[]>([]);
-  const [filter, setFilter] = useState<Kind | "all" | "failed">("all");
+  const [filter, setFilter] = useState<Kind | "all" | "failed" | "trash">("all");
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [trash, setTrash] = useState<TrashItem[]>([]);
+  // Id tempat sampah dari penghapusan terakhir — tombol "Urungkan".
+  const [undo, setUndo] = useState<string[]>([]);
+  // Ganti saringan = pilihan dikosongkan: "Hapus N" tidak boleh ikut membuang
+  // klip yang sedang tidak terlihat.
+  const pickFilter = (f: typeof filter) => { setFilter(f); setPicked(new Set()); };
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const player = usePlayer();
@@ -87,13 +95,14 @@ export default function HistoryPage() {
     get("/api/posts").then((d) => setPosts(d.posts || [])).catch(() => {});
     get("/api/captions").then((d) => setCaps(d.captions || [])).catch(() => {});
     get("/api/watermark").then((d) => setWms(d.jobs || [])).catch(() => {});
+    get("/api/trash").then((d) => setTrash(Array.isArray(d) ? d : [])).catch(() => {});
   }, [t]);
   useEffect(load, [load]);
   // ?f=cards dsb.: tombol "My cards" & "Run in background" membuka saringannya
   // sendiri, bukan "All".
   useEffect(() => {
     const f = new URLSearchParams(window.location.search).get("f");
-    if (f && (["clips", "cards", "writer", "captions", "watermark", "failed"] as string[]).includes(f)) setFilter(f as Kind | "failed");
+    if (f && (["clips", "cards", "writer", "captions", "watermark", "failed", "trash"] as string[]).includes(f)) setFilter(f as Kind | "failed" | "trash");
   }, []);
   // Yang berjalan diperbarui tiap 4 detik selama masih ada.
   const anyRunning = (jobs || []).some((j) => j.status === "running" || j.status === "queued")
@@ -116,8 +125,8 @@ export default function HistoryPage() {
 
   const isRunning = (e: Entry) => e.status === "running" || e.status === "queued";
   const isFailed = (e: Entry) => e.status === "error";
-  const count = (f: typeof filter) => entries.filter((e) => f === "all" ? true : f === "failed" ? isFailed(e) : e.kind === f && !isFailed(e)).length;
-  const shown = entries.filter((e) => filter === "all" ? true : filter === "failed" ? isFailed(e) : e.kind === filter && !isFailed(e));
+  const count = (f: typeof filter) => f === "trash" ? trash.length : entries.filter((e) => f === "all" ? true : f === "failed" ? isFailed(e) : e.kind === f && !isFailed(e)).length;
+  const shown = filter === "trash" ? [] : entries.filter((e) => filter === "all" ? true : filter === "failed" ? isFailed(e) : e.kind === filter && !isFailed(e));
   const running = shown.filter(isRunning);
   const whyOf = (e: Entry) => e.job?.error || e.post?.error || e.cap?.error || e.wm?.error || "";
   // Kegagalan yang sama (alat + pesan) jadi SATU kartu "3 kali"; kartu itu
@@ -189,23 +198,52 @@ export default function HistoryPage() {
     keys.forEach((k) => (k.startsWith("card/") ? q.append("card", k.slice(5)) : q.append("clip", k)));
     return eng(`/api/download?${q.toString()}`);
   };
+  // Konfirmasi menyebut APA yang dihapus (nama video · nomor klip), bukan
+  // hanya jumlahnya. Klip masuk tempat sampah (7 hari); kartu berita tetap
+  // terhapus permanen, dan kalimatnya mengatakan itu.
+  const pickLabel = (k: string) => {
+    if (k.startsWith("card/")) return cards.find((c) => c.id === k.slice(5))?.title || k.slice(5);
+    const [jid, cid] = k.split("/");
+    const name = baseName((jobs || []).find((j) => j.id === jid)?.input || jid);
+    return `${cid} · ${name.length > 60 ? name.slice(0, 57) + "…" : name}`;
+  };
   const removePicked = async () => {
-    if (picked.size === 0 || !(await ask(t("historyConfirm", { n: picked.size })))) return;
+    const keys = [...picked];
+    const nCards = keys.filter((k) => k.startsWith("card/")).length, nClips = keys.length - nCards;
+    const lines = keys.slice(0, 8).map((k) => "• " + pickLabel(k));
+    if (keys.length > 8) lines.push(t("hiAndMore", { n: keys.length - 8 }));
+    const head = [nClips > 0 && t("historyConfirm", { n: nClips }), nCards > 0 && t("historyConfirmCards", { n: nCards })].filter(Boolean).join(" ");
+    if (keys.length === 0 || !(await ask(head + "\n\n" + lines.join("\n"), nCards > 0 ? undefined : t("hiMoveToTrash")))) return;
     setBusy(true); setError("");
-    for (const k of picked) {
+    const ids: string[] = [];
+    for (const k of keys) {
       const url = k.startsWith("card/") ? `/api/cards/${k.slice(5)}` : `/api/jobs/${k.split("/")[0]}/clips/${k.split("/")[1]}`;
-      try { const res = await fetch(eng(url), { method: "DELETE" }); if (!res.ok) setError(await failText(res)); }
+      try {
+        const res = await fetch(eng(url), { method: "DELETE" });
+        if (!res.ok) setError(await failText(res));
+        else if (!k.startsWith("card/")) { const id = (await res.json().catch(() => ({}))).trash_id; if (id) ids.push(id); }
+      } catch (err: any) { setError(err.message); }
+    }
+    setUndo(ids); setPicked(new Set()); setBusy(false); load();
+  };
+  const restore = async (ids: string[]) => {
+    setBusy(true); setError("");
+    for (const id of ids) {
+      try { await post(`/api/trash/${encodeURIComponent(id)}/restore`); }
       catch (err: any) { setError(err.message); }
     }
-    setPicked(new Set()); setBusy(false); load();
+    setUndo((u) => u.filter((x) => !ids.includes(x))); setBusy(false); load();
   };
 
-  const chips: (Kind | "all" | "failed")[] = ["all", "clips", "cards", "writer", "captions", "watermark", "failed"];
+  const chips: (Kind | "all" | "failed" | "trash")[] = ["all", "clips", "cards", "writer", "captions", "watermark", "failed", "trash"];
 
   return (
     <div className="screen scroll clips-v2 history-v2">
       {player.el}
       <PageHeader title={t("tabHistory")} subtitle={t("hiSub")}>
+        {undo.length > 0 && picked.size === 0 && (
+          <button type="button" className="ghost" onClick={() => restore(undo)} disabled={busy}>{t("hiUndo", { n: undo.length })}</button>
+        )}
         {picked.size > 0 && (
           <>
             <button type="button" className="danger" onClick={removePicked} disabled={busy}><Trash2 className="ico" aria-hidden="true" /> {t("hiDeletePicked", { n: picked.size })}</button>
@@ -226,14 +264,27 @@ export default function HistoryPage() {
         <div className="nc-chips" role="group" aria-label={t("tabHistory")}>
           {chips.filter((c) => c === "all" || c === filter || count(c) > 0).map((c) => (
             <button key={c} type="button" className={"chip-btn" + (filter === c ? " on" : "")} aria-pressed={filter === c}
-              onClick={() => setFilter(c)}>
-              {c !== "all" && c !== "failed" && <span className={"k-dot k-" + c} aria-hidden="true" />}
-              {c === "all" ? t("ncAll") : c === "failed" ? t("hiFailed") : t(KIND_LABEL[c])} {count(c)}
+              onClick={() => pickFilter(c)}>
+              {c !== "all" && c !== "failed" && c !== "trash" && <span className={"k-dot k-" + c} aria-hidden="true" />}
+              {c === "all" ? t("ncAll") : c === "failed" ? t("hiFailed") : c === "trash" ? t("hiTrash") : t(KIND_LABEL[c])} {count(c)}
             </button>
           ))}
         </div>
 
-        {jobs !== null && shown.length === 0 && (
+        {filter === "trash" && trash.map((x) => (
+          <article key={x.id} className="card hi-job">
+            <div className="hi-head">
+              <span className="hi-badge k-clips">{t(KIND_LABEL.clips)}</span>
+              <div className="grow">
+                <p className="hi-title">{baseName(x.input || x.job_id)} · {x.clip.id}</p>
+                <p className="meta">{t("hiTrashMeta", { del: when(x.deleted_at), until: when(x.until) })}</p>
+              </div>
+              <button type="button" className="ghost" onClick={() => restore([x.id])} disabled={busy}>{t("hiRestore")}</button>
+            </div>
+          </article>
+        ))}
+
+        {jobs !== null && (filter === "trash" ? trash.length === 0 : shown.length === 0) && (
           <section className="card">
             <EmptyState icon={History} title={t("historyEmpty")} description={t("historyEmptyHint")}
               action={<div className="hi-links">

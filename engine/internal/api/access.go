@@ -126,6 +126,10 @@ var routePerms = map[string]string{
 	"POST /api/jobs/{id}/cancel":           "clip.control",
 	"DELETE /api/jobs/{id}":                "clip.delete",
 	"DELETE /api/jobs/{id}/clips/{clip}":   "clip.delete",
+	// Tempat sampah klip: melihat isinya = melihat klip; memulihkan = kebalikan
+	// menghapus, jadi hanya yang boleh menghapus.
+	"GET /api/trash":               "clip.view",
+	"POST /api/trash/{id}/restore": "clip.delete",
 	// ponytail: zip riwayat bisa berisi klip DAN kartu, tapi dijaga clip.view
 	// saja; periksa per jenis di bulkZip bila ada role kartu-tanpa-klip.
 	"GET /api/download": "clip.view",
