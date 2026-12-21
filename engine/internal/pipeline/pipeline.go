@@ -500,7 +500,7 @@ func (p *Pipeline) renderClip(ctx context.Context, input, outDir, tmpDir string,
 	if p.Opts.Reframe.Faces() {
 		plan, err := face.Plan(ctx, face.Request{
 			FF: p.ff, ToolsDir: p.Paths.ToolsDir, ModelsDir: p.Paths.ModelsDir, Input: input,
-			Start: cl.Start, End: cl.End, Mode: string(p.Opts.Reframe), W: tw, H: th,
+			Start: cl.Start, End: cl.End, Mode: string(p.Opts.Reframe), W: tw, H: th, Zoom: p.Opts.FaceZoom,
 		})
 		if err != nil {
 			return err
@@ -544,7 +544,9 @@ func (p *Pipeline) renderClip(ctx context.Context, input, outDir, tmpDir string,
 			headline = cl.Title
 		}
 		assPath := filepath.Join(tmpDir, cl.ID+".ass")
-		if err := subtitle.WriteASS(assPath, segs, cl.Start, p.Opts.Subtitle,
+		sub := p.Opts.Subtitle
+		sub.FontsDir = p.Paths.FontsDir // skala garis tepi & bayangan = pratinjau
+		if err := subtitle.WriteASS(assPath, segs, cl.Start, sub,
 			p.Opts.Watermark, headline, cl.End-cl.Start); err != nil {
 			return err
 		}

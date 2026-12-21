@@ -63,3 +63,45 @@ func TestClipReframeWithFacePlan(t *testing.T) {
 		t.Fatalf("got %dx%d %v, want 1080x1920", w, h, err)
 	}
 }
+
+// Punch-in: skala per frame + crop yang menjaga titik wajah, dan ffmpeg
+// sungguhan menerimanya (bingkai tetap 1080x1920).
+func TestFaceChainPunch(t *testing.T) {
+	p := mixedPlan()
+	p.Segments[0].Focus = []float64{0.5, 0.4}
+	p.Segments[2].Focus = []float64{0.3, 0.4}
+	p.Punch, p.PunchZoom = []FacePunch{{Start: 0.2, End: 0.5, EaseIn: true}, {Start: 1, End: 1.4, EaseOut: true}}, 0.15
+	got := ReframeFilter(Layout{Mode: "auto", Faces: p}, 1080, 1920)
+	for _, part := range []string{
+		"sendcmd=c='0.200 scale@pz w 1100, scale@pz h 1956;", // langkah pertama transisi masuk
+		"0.419 scale@pz w 1242, scale@pz h 2208;",            // penuh +15% (langkah ke-8, pembulatan genap)
+		"0.500 scale@pz w 1080, scale@pz h 1920;",            // keluar langsung di batas shot
+		"1.000 scale@pz w 1242, scale@pz h 2208;",            // masuk langsung
+		"1.400 scale@pz w 1080, scale@pz h 1920'",            // akhir transisi keluar
+		"scale@pz=w=1080:h=1920:flags=lanczos",
+		"crop=1080:1920:x='min(max(0,if(lt(t,0.500),540.0,324.0)*(iw/1080-1)),iw-1080)'",
+	} {
+		if !strings.Contains(got, part) {
+			t.Errorf("missing %q in %s", part, got)
+		}
+	}
+	for _, bin := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skip(bin + " not found")
+		}
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.mp4")
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=1.5",
+		"-pix_fmt", "yuv420p", src).CombinedOutput(); err != nil {
+		t.Fatalf("make source: %v %s", err, out)
+	}
+	c := New("ffmpeg", "ffprobe")
+	out := filepath.Join(dir, "out.mp4")
+	if err := c.ClipReframe(context.Background(), src, 0, 1.5, 1080, 1920, EncodeOpts{Preset: "ultrafast", Faces: p}, out); err != nil {
+		t.Fatal(err)
+	}
+	if w, h, err := c.Dimensions(context.Background(), out); err != nil || w != 1080 || h != 1920 {
+		t.Fatalf("got %dx%d %v, want 1080x1920", w, h, err)
+	}
+}

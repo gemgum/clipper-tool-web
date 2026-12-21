@@ -25,7 +25,9 @@ type Result = {
 };
 const NEW = "__new";
 
-export default function EngineSettings() {
+// pick = id mesin yang dipilih dari luar (tombol "Ubah" di daftar kunci);
+// diberi akhiran unik supaya memilih mesin yang sama dua kali tetap bekerja.
+export default function EngineSettings({ pick = "" }: { pick?: string }) {
   const { engines, reload } = useEngines();
   const { t } = useI18n();
   const [ask, confirmEl] = useConfirm();
@@ -40,6 +42,7 @@ export default function EngineSettings() {
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
 
+  useEffect(() => { if (pick) setId(pick.split(":")[0]); }, [pick]);
   // Mesin pertama terpilih begitu daftarnya datang.
   useEffect(() => { if (!id && engines.length) setId(engines[0].id); }, [engines, id]);
   const e = engines.find((x) => x.id === id);

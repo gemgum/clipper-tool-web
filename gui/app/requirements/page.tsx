@@ -20,6 +20,7 @@ import { eng, engineURL, useWeb, useMe, post } from "../engine";
 import Picker from "../picker";
 import Alerts from "../alerts";
 import EngineSettings from "./engines";
+import KeyList from "./keys";
 import Warn from "../warn";
 import AISettingsPanel from "./ai-settings";
 import { useAISettings } from "../ai";
@@ -95,6 +96,8 @@ export default function RequirementsPage() {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const abort = useRef<AbortController | null>(null);
   const [tab, setTab] = useSticky<"ai" | "news" | "programs" | "files" | "look">("settings.tab", "ai");
+  // Tombol "Ubah" di daftar kunci: pilih mesinnya di form Engine & keys lalu gulir ke sana.
+  const [pickEngine, setPickEngine] = useState("");
   // ?tab=programs dsb.: tombol di Riwayat membuka tab yang tepat, bukan tab terakhir.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("tab");
@@ -303,10 +306,18 @@ export default function RequirementsPage() {
           {tab === "ai" && (
             <>
               <AISettingsPanel />
-              <section className="card">
+              <section className="card" id="engine-keys">
                 <h2>{t("setOtherEngines")}</h2>
                 <p className="step-hint flush">{t("setOtherEnginesHint")}</p>
-                <EngineSettings />
+                <EngineSettings pick={pickEngine} />
+              </section>
+              <section className="card">
+                <h2>{t("setKeysTitle")}</h2>
+                <p className="step-hint flush">{t("setKeysHint")}</p>
+                <KeyList onEdit={(k) => {
+                  setPickEngine(`${k.id}:${Date.now()}`);
+                  document.getElementById("engine-keys")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }} />
               </section>
             </>
           )}

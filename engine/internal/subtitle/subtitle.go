@@ -78,19 +78,19 @@ func assHeader(s config.Subtitle, hl config.Headline, withHeadline bool, resY in
 		font = "Montserrat"
 	}
 	primary, secondary := styleColors(s)
-	outline := s.Outline
+	outline := float64(s.Outline)
 	if outline < 0 {
 		outline = 4
 	}
-	borderStyle, shadow := 1, 2
+	borderStyle, shadow := 1, 2.0
 	back := "&H90000000"
 	// Bayangan preset: soft = jauh & tipis (±22% pekat), hard = pekat. Offset
 	// ikut ukuran huruf supaya rupanya sama di ukuran berapa pun.
 	switch s.Shadow {
 	case "soft":
-		shadow, back = max(2, s.Size/20), "&HC8000000"
+		shadow, back = float64(max(2, s.Size/20)), "&HC8000000"
 	case "hard":
-		shadow, back = max(3, s.Size/16), "&H00000000"
+		shadow, back = float64(max(3, s.Size/16)), "&H00000000"
 	case "none":
 		shadow = 0
 	}
@@ -98,6 +98,15 @@ func assHeader(s config.Subtitle, hl config.Headline, withHeadline bool, resY in
 		borderStyle = 3
 		shadow = 0
 		back = "&HA0000000"
+	}
+	// Garis tepi & bayangan dihitung libass dalam piksel PlayRes, sedangkan
+	// pratinjau (captionShadow) menghitungnya dalam em huruf yang sudah
+	// dikecilkan Scale — tanpa ini video memakai garis tepi + bayangan 1,2–2×
+	// lebih tebal daripada pratinjau (diukur 21 Desember 2026: Comic 2,04×,
+	// Hype 1,50×). Kotak (BorderStyle 3) tidak ikut: padding-nya bukan garis tepi.
+	if f := fontmetrics.ForFamily(s.FontsDir, font, s.Bold); f != nil && !s.Box {
+		outline *= f.Scale()
+		shadow *= f.Scale()
 	}
 	// WrapStyle 2 = hanya baris manual (\N); kita atur pembungkusan sendiri.
 	return fmt.Sprintf(`[Script Info]
@@ -108,12 +117,15 @@ WrapStyle: 2
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,%s,%d,%s,%s,%s,%s,%d,0,0,0,100,100,0,0,%d,%d,%d,5,%d,%d,40,1
+Style: Default,%s,%d,%s,%s,%s,%s,%d,0,0,0,100,100,0,0,%d,%s,%s,5,%d,%d,40,1
 %s
 [Events]
-`, playResX, resY, font, s.Size, primary, secondary, assColor(s.OutlineColor), back, bold, borderStyle, outline, shadow, margin, margin, headlineStyle(hl, withHeadline)) +
+`, playResX, resY, font, s.Size, primary, secondary, assColor(s.OutlineColor), back, bold, borderStyle, px(outline), px(shadow), margin, margin, headlineStyle(hl, withHeadline)) +
 		"Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
 }
+
+// px = angka piksel untuk baris Style: bulat ditulis bulat, sisanya 2 desimal.
+func px(v float64) string { return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64) }
 
 // headlineStyle menambah SATU style lagi untuk teks watermark.
 //

@@ -348,6 +348,21 @@ type FacePlan struct {
 	One      FaceBox       `json:"one"`
 	Two      FaceBox       `json:"two"`
 	Segments []FaceSegment `json:"segments"`
+	// Zoom = zoom dasar auto zoom (sudah masuk ke ukuran One; 0 = tidak ada).
+	Zoom float64 `json:"zoom,omitempty"`
+	// Punch = rentang punch-in: tampilan satu wajah diperbesar 1+PunchZoom kali
+	// di sekitar titik wajahnya (FaceSegment.Focus).
+	Punch     []FacePunch `json:"punch,omitempty"`
+	PunchZoom float64     `json:"punch_zoom,omitempty"`
+}
+
+// FacePunch = satu rentang punch-in [Start,End) detik. EaseIn/EaseOut = transisi
+// halus; tanpa itu (batas shot) zoom-nya langsung.
+type FacePunch struct {
+	Start   float64 `json:"start"`
+	End     float64 `json:"end"`
+	EaseIn  bool    `json:"ease_in"`
+	EaseOut bool    `json:"ease_out"`
 }
 
 // FaceBox = ukuran kotak potong.
@@ -363,6 +378,8 @@ type FaceSegment struct {
 	End   float64  `json:"end"`
 	Kind  string   `json:"kind"` // one | two
 	XY    [][2]int `json:"xy"`
+	// Focus = titik wajah di dalam kotak "one" (pecahan 0..1 lebar & tinggi).
+	Focus []float64 `json:"focus,omitempty"`
 }
 
 // faceChain menyusun potongan yang berpindah per rentang waktu.
@@ -383,6 +400,9 @@ func faceChain(p *FacePlan, targetW, targetH int) string {
 	}
 	single := fmt.Sprintf("crop=%d:%d:x='%s':y='%s',scale=%d:%d:flags=lanczos",
 		p.One.W, p.One.H, faceExpr(one, 0, 0), faceExpr(one, 0, 1), targetW, targetH)
+	if len(p.Punch) > 0 {
+		single = fmt.Sprintf("crop=%d:%d:x='%s':y='%s',%s", p.One.W, p.One.H, faceExpr(one, 0, 0), faceExpr(one, 0, 1), punchChain(p, one, targetW, targetH))
+	}
 	ph := evenBox(targetH / 2)
 	panel := func(i int) string {
 		return fmt.Sprintf("crop=%d:%d:x='%s':y='%s',scale=%d:%d:flags=lanczos",
@@ -402,6 +422,64 @@ func faceChain(p *FacePlan, targetW, targetH int) string {
 	return fmt.Sprintf("split=2[fos][fss];[fos]%s[fone];[fss]%s[ftwo];[fone][ftwo]overlay=0:0:enable='%s'",
 		single, stacked, strings.Join(on, "+"))
 }
+
+// punchChain = punch-in: filter scale bernama (scale@pz) yang ukurannya diubah
+// lewat sendcmd HANYA saat punch mulai/selesai (dan beberapa langkah selama
+// transisi punchEase), lalu crop kembali ke bingkai dengan titik wajah tetap:
+// x = fokus×(P−1), P = iw/targetW.
+//
+// Bukan scale eval=frame dengan t: rumus yang memakai t membuat ffmpeg
+// membangun ulang pengubah ukuran di SETIAP frame, walau ukurannya tidak
+// berubah — klip 20 dtk 6,8 → 15,1 dtk (diukur 21 Desember 2026). Dengan
+// sendcmd selisihnya ±10%.
+func punchChain(p *FacePlan, one []FaceSegment, tw, th int) string {
+	var cmds []string
+	at := func(t, level float64) {
+		f := 1 + p.PunchZoom*level
+		cmds = append(cmds, fmt.Sprintf("%.3f scale@pz w %d, scale@pz h %d", max(0, t), 2*int(float64(tw)*f/2), 2*int(float64(th)*f/2)))
+	}
+	for _, k := range p.Punch {
+		if k.EaseIn {
+			for i := 1; i <= punchSteps; i++ {
+				at(k.Start+punchEase*float64(i-1)/punchSteps, float64(i)/punchSteps)
+			}
+		} else {
+			at(k.Start, 1)
+		}
+		if k.EaseOut {
+			for i := 1; i <= punchSteps; i++ {
+				at(k.End-punchEase+punchEase*float64(i)/punchSteps, 1-float64(i)/punchSteps)
+			}
+		} else {
+			at(k.End, 0)
+		}
+	}
+	focus := func(axis, size int) string {
+		v := func(s FaceSegment) string {
+			if len(s.Focus) < 2 {
+				return fmt.Sprint(size / 2)
+			}
+			return fmt.Sprintf("%.1f", s.Focus[axis]*float64(size))
+		}
+		if len(one) == 0 {
+			return fmt.Sprint(size / 2)
+		}
+		expr := v(one[len(one)-1])
+		for i := len(one) - 2; i >= 0; i-- {
+			expr = fmt.Sprintf("if(lt(t,%.3f),%s,%s)", one[i].End, v(one[i]), expr)
+		}
+		return expr
+	}
+	return fmt.Sprintf("sendcmd=c='%s',scale@pz=w=%d:h=%d:flags=lanczos,"+
+		"crop=%d:%d:x='min(max(0,%s*(iw/%d-1)),iw-%d)':y='min(max(0,%s*(ih/%d-1)),ih-%d)'",
+		strings.Join(cmds, ";"), tw, th, tw, th, focus(0, tw), tw, tw, focus(1, th), th, th)
+}
+
+// Transisi punch-in: punchEase detik dalam punchSteps langkah (±1 per frame di 30 fps).
+const (
+	punchEase  = 0.25
+	punchSteps = 8
+)
 
 // faceExpr = nilai koordinat axis (0 = x, 1 = y) kotak ke-box sebagai fungsi t.
 // Rentang milik bentuk lain jatuh ke nilai rentang berikutnya — tidak terlihat,
@@ -531,6 +609,11 @@ func (c *Client) ClipReframe(ctx context.Context, input string, start, end float
 	sub := subFilter(enc)
 
 	vf := burnFilter(enc, targetW, targetH, sub)
+	if sub != "" {
+		// subFilter bekerja di RGB (lihat di sana): kembali ke YUV dengan
+		// matriks BT.709 yang sama untuk encoder.
+		vf += ",scale=out_color_matrix=bt709:flags=accurate_rnd,format=yuv420p"
+	}
 
 	crf := enc.CRF
 	if crf == "" {
@@ -588,11 +671,19 @@ func burnFilter(enc EncodeOpts, targetW, targetH int, sub string) string {
 }
 
 // subFilter = filter burn subtitle untuk enc.AssPath; kosong bila tidak ada.
+//
+// Dibakar di RGB (gbrp), bukan langsung di YUV: ffmpeg menempelkan warna .ass
+// ke frame YUV dengan rumus BT.601, padahal klip HD kita BT.709 — warna
+// subtitle jadi lebih gelap & pekat daripada pratinjau (diukur 21 Desember
+// 2026: hijau #22e04e → #13c54a, kuning #ffd400 → #ffcb00, cyan #00e5ff →
+// #00d0ff). Header "YCbCr Matrix" di .ass diabaikan ffmpeg. Video masuk dan
+// keluar dengan matriks yang sama (BT.709), jadi piksel videonya sendiri tidak
+// berubah; ClipReframe mengembalikannya ke YUV, foto (BurnImage) tetap RGB.
 func subFilter(enc EncodeOpts) string {
 	if enc.AssPath == "" {
 		return ""
 	}
-	sub := fmt.Sprintf("subtitles='%s'", escapeFilterPath(enc.AssPath))
+	sub := fmt.Sprintf("scale=in_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=gbrp,subtitles='%s'", escapeFilterPath(enc.AssPath))
 	if enc.FontsDir != "" {
 		sub += fmt.Sprintf(":fontsdir='%s'", escapeFilterPath(enc.FontsDir))
 	}

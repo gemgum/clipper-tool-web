@@ -26,7 +26,8 @@ type Request struct {
 	Input               string
 	Start, End          float64
 	Mode                string
-	W, H                int // ukuran bingkai keluaran
+	W, H                int  // ukuran bingkai keluaran
+	Zoom                bool // auto zoom: potongan rapat ke wajah + punch-in (mode face/auto)
 }
 
 // Plan melacak wajah lalu menyusun rencana potong. Gagal = job berhenti dengan
@@ -41,5 +42,5 @@ func Plan(ctx context.Context, r Request) (*ffmpeg.FacePlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return plan(samples, r.Mode, W, H, float64(r.W)/float64(r.H), r.End-r.Start), nil
+	return plan(samples, r.Mode, W, H, float64(r.W)/float64(r.H), r.End-r.Start, r.Zoom), nil
 }

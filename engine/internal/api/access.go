@@ -95,6 +95,7 @@ var routePerms = map[string]string{
 	"POST /api/news/resolve":       permAnyone,
 
 	"GET /api/requirements":          "settings.view",
+	"GET /api/keys":                  "settings.view",
 	"GET /api/requirements/events":   "settings.view",
 	"GET /api/settings":              "settings.view",
 	"POST /api/requirements/install": "settings.manage",

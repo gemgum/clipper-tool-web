@@ -14,15 +14,34 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
 // Face = lebar maju tiap huruf satu font, dalam satuan Fontsize .ass.
 type Face struct {
-	box  float64 // winAscent + winDescent: satu "Fontsize" .ass (lihat api/fontmetrics.go)
+	box  float64 // winAscent + winDescent: satu "Fontsize" .ass (lihat Scale)
+	upem float64 // unitsPerEm (tabel head)
 	adv  []uint16
 	cmap map[rune]uint16
 }
+
+// Scale = piksel CSS per satuan "Fontsize" .ass — dan kenapa itu bukan 1.
+//
+// ASS mengartikan Fontsize sebagai TINGGI KOTAK font (winAscent + winDescent),
+// sedangkan CSS mengartikan font-size sebagai ukuran em. Untuk Montserrat
+// kotaknya 1379 per 1000 em, jadi "Fontsize 72" di .ass sama besarnya dengan
+// "font-size 52,2px" di browser. Diukur, bukan diturunkan dari teori: Fontsize
+// 99 di libass menghasilkan lebar tinta yang sama persis dengan 72px di Chrome
+// (484 vs 485 piksel), dan 72/99 = 0,727 ≈ 1000/(1109+270) = 0,725.
+//
+// Angkanya berbeda tiap font (Anton 0,577, Bebas Neue 0,769), jadi engine yang
+// menghitungnya: pratinjau GUI memakainya untuk ukuran huruf, garis tepi, dan
+// bayangan (em), dan subtitle.assHeader memakai angka YANG SAMA untuk garis
+// tepi & bayangan .ass — keduanya dihitung libass dalam piksel PlayRes, bukan
+// relatif terhadap huruf. Akibat lain: jarak antarbaris libass persis sebesar
+// Fontsize, jadi di CSS line-height 1/Scale.
+func (f *Face) Scale() float64 { return f.upem / f.box }
 
 // Width = lebar s dalam satuan Fontsize: kalikan dengan ukuran huruf untuk
 // mendapat piksel ruang PlayRes.
@@ -40,14 +59,54 @@ func (f *Face) Width(s string) float64 {
 
 var cache sync.Map // path → *Face
 
-// ForFamily mencari berkas font sebuah family di dir, persis cara libass
-// memilih face lewat fontsdir: "<Family>-Bold.ttf" untuk teks tebal, lalu
-// "<Family>-Regular.ttf", lalu "<Family>.ttf". nil = tidak ketemu.
+// Catalog = font bawaan proyek (assets/fonts). Nama harus cocok dengan family
+// internal font, sebab nama itulah yang ditulis ke .ass dan dicari libass.
+//
+// File menunjuk face TEGAK. Untuk Montserrat itu berkas statis, bukan berkas
+// variabel yang juga ada di folder yang sama: yang variabel menyebut dirinya
+// family "Montserrat Thin", jadi libass tidak pernah mengenalinya sebagai
+// "Montserrat" (lihat fetch-fonts.sh). Yang variabel tetap dipakai kartu berita,
+// yang dirender Chrome dan memang memahami sumbu variabel.
+//
+// Bold kosong = font itu hanya punya satu bobot. Anton dan Bebas Neue memang
+// begitu — keduanya huruf display yang tidak diterbitkan dalam versi tebal.
+var Catalog = []struct{ File, Bold, Name string }{
+	{"Montserrat-Regular.ttf", "Montserrat-Bold.ttf", "Montserrat"},
+	{"Anton.ttf", "", "Anton"},
+	{"BebasNeue.ttf", "", "Bebas Neue"},
+	// Font preset caption: satu bobot statis tiap font (fetch-fonts.sh).
+	// Poppins-Black menyebut dirinya family "Poppins Black", bukan "Poppins".
+	{"Inter-Bold.ttf", "", "Inter"},
+	{"Figtree-SemiBold.ttf", "", "Figtree"},
+	{"LeagueSpartan.ttf", "", "League Spartan"},
+	{"Poppins-Black.ttf", "", "Poppins Black"},
+	{"Oswald-Bold.ttf", "", "Oswald"},
+	{"JetBrainsMono-Bold.ttf", "", "JetBrains Mono"},
+	{"Bangers.ttf", "", "Bangers"},
+	{"PermanentMarker.ttf", "", "Permanent Marker"},
+	{"TitanOne.ttf", "", "Titan One"},
+	{"Bungee.ttf", "", "Bungee"},
+	{"PressStart2P.ttf", "", "Press Start 2P"},
+	{"Pacifico.ttf", "", "Pacifico"},
+	{"ArchivoBlack.ttf", "", "Archivo Black"},
+	{"Caveat-Bold.ttf", "", "Caveat"},
+}
+
+// ForFamily mencari berkas font sebuah family di dir: berkas katalog lebih dulu
+// (nama berkasnya tidak selalu bisa ditebak dari family, mis. "BebasNeue.ttf"),
+// lalu cara libass memilih face lewat fontsdir: "<Family>-Bold.ttf" untuk teks
+// tebal, "<Family>-Regular.ttf", "<Family>.ttf". nil = tidak ketemu.
 func ForFamily(dir, family string, bold bool) *Face {
 	if dir == "" || family == "" {
 		return nil
 	}
-	names := []string{family + "-Regular.ttf", family + ".ttf"}
+	var names []string
+	for _, c := range Catalog {
+		if strings.EqualFold(c.Name, family) {
+			names = append(names, c.File)
+		}
+	}
+	names = append(names, family+"-Regular.ttf", family+".ttf")
 	if bold {
 		names = append([]string{family + "-Bold.ttf"}, names...)
 	}
@@ -94,6 +153,10 @@ func parse(raw []byte) (*Face, error) {
 		}
 		return o, nil
 	}
+	head, err := need("head", 20)
+	if err != nil {
+		return nil, err
+	}
 	os2, err := need("OS/2", 78)
 	if err != nil {
 		return nil, err
@@ -111,8 +174,8 @@ func parse(raw []byte) (*Face, error) {
 		return nil, err
 	}
 
-	f := &Face{box: float64(u16(os2+74) + u16(os2+76)), cmap: map[rune]uint16{}}
-	if f.box == 0 {
+	f := &Face{box: float64(u16(os2+74) + u16(os2+76)), upem: float64(u16(head + 18)), cmap: map[rune]uint16{}}
+	if f.box == 0 || f.upem == 0 {
 		return nil, fmt.Errorf("font has no line box")
 	}
 	nh := u16(hhea + 34)

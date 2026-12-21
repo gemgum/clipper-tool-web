@@ -99,6 +99,7 @@ export default function MoreControls(p: {
   reframe: string; setReframe: (v: string) => void;
   background: string; setBackground: (v: string) => void;
   zoom: number; setZoom: (v: number) => void;
+  faceZoom: boolean; setFaceZoom: (v: boolean) => void;
   // watermark = Mark yang sama dengan halaman Mark & News (useMark)
   m: Mark; timed: boolean; setTimed: (v: boolean) => void; setError: (e: string) => void; onPickLogo: (i: number) => void;
   // gaya, ukuran, sorotan, dan jumlah/panjang klip
@@ -333,6 +334,9 @@ export default function MoreControls(p: {
             { value: "face", label: t("fitFace") }, { value: "split", label: t("fitSplit") }, { value: "auto", label: t("fitAuto") },
           ]} />)}
           {row("zoom", <Stepper value={p.zoom} onChange={p.setZoom} min={bounds.min} max={ZOOM_MAX} step={ZOOM_STEP} suffix="%" />, undefined, faceMode)}
+          {/* Auto zoom hanya bermakna di Follow face / Auto (split sudah rapat per panel): mati, tidak hilang. */}
+          {row("faceZoom", <Toggle checked={p.faceZoom} onChange={p.setFaceZoom} label={t("faceZoomOn")} desc={t("faceZoomTip")} />,
+            undefined, !(p.reframe === "face" || p.reframe === "auto"))}
           {/* Latar hanya berarti bila gambar tidak memenuhi bingkai (zoom < 100): mati, tidak hilang. */}
           {row("background", <Segmented label={t("background")} value={p.background} onChange={p.setBackground} options={[
             { value: "blur", name: t("backgroundBlur") }, { value: "black", name: t("backgroundBlack") },

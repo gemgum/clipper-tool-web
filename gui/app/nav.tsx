@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Scissors, Newspaper, PenLine, Captions, Droplet, History, Settings, PanelLeft } from "lucide-react";
 import { useI18n, type MessageKey } from "./i18n";
-import { RailAI, useRunning } from "./rail-status";
+import { useAIAlert, useRunning } from "./rail-status";
 import { useMe } from "./engine";
 import { ScrollKeep, useSticky } from "./persist";
 
@@ -43,6 +43,7 @@ export default function Nav() {
   const path = usePathname();
   const { t } = useI18n();
   const running = useRunning();
+  const ai = useAIAlert();
   const me = useMe();
   // Tanpa login Sarth Admin (me = null) semua menu tampil, seperti dulu.
   const allowed = (i: Item) => !me || !i.perm || me.permissions.includes(i.perm);
@@ -52,12 +53,16 @@ export default function Nav() {
   const item = ({ href, label, Icon, kind }: Item) => {
     const on = samePath(path, href);
     const badge = href === "/history" && running.length > 0 ? running.length : 0;
+    // Masalah mesin AI menempel di Settings (tempat membereskannya).
+    const alert = href === SETTINGS.href ? ai : null;
+    const name = alert ? `${t(label)} · ${alert.text}` : t(label);
     return (
       <Link key={href} href={href} className={"rail-item" + (kind ? " k-" + kind : "") + (on ? " active" : "")}
-        aria-current={on ? "page" : undefined} aria-label={t(label)} data-tip={open ? undefined : t(label)}>
+        aria-current={on ? "page" : undefined} aria-label={name} data-tip={open && !alert ? undefined : name}>
         <span className="rail-ico-wrap">
           <Icon className="rail-ico" aria-hidden="true" />
           {badge > 0 && <span className="rail-badge" aria-hidden="true">{badge}</span>}
+          {alert && <span className={"rail-alert " + alert.state} aria-hidden="true" />}
         </span>
         <span className="rail-label">{t(label)}</span>
       </Link>
@@ -89,7 +94,6 @@ export default function Nav() {
 
       <div className="rail-foot">
         {allowed(SETTINGS) && item(SETTINGS)}
-        <RailAI />
       </div>
     </nav>
   );

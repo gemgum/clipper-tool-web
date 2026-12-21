@@ -72,8 +72,15 @@ apa pun mode simpannya (`.srt` hanya di mode clean/both).
 build; gerak kata aktif (pop/bounce/rise), bayangan (soft/hard/none), satu kata
 per baris, warna berselang, huruf kapital. Preset gaya caption ada di
 `gui/app/caption-presets.tsx`; angka geraknya sama dengan `subtitle.animTag`.
-Font subtitle = `api.fontCatalog` (berkas statis, family internalnya harus cocok
-dengan nama yang ditulis ke .ass — font variabel tidak dikenali libass).
+Font subtitle = `fontmetrics.Catalog` (berkas statis, family internalnya harus
+cocok dengan nama yang ditulis ke .ass — font variabel tidak dikenali libass).
+
+**Video = pratinjau, warna & ketebalan** (21 Desember 2026, diukur): garis tepi
+& bayangan .ass dikalikan `fontmetrics.Face.Scale` — angka yang sama dengan
+pratinjau (em huruf yang sudah dikecilkan); tanpa itu video 1,2–2× lebih tebal.
+Subtitle dibakar di RGB lalu kembali ke YUV BT.709 (`ffmpeg.subFilter`):
+ffmpeg menempelkan warna .ass ke YUV dengan rumus BT.601 (hijau #22e04e jadi
+#13c54a), header "YCbCr Matrix" diabaikannya. Render ±8% lebih lama.
 
 ## Mark (logo + judul) — satu jalur untuk Klip, Mark, dan News
 
@@ -240,7 +247,11 @@ penyedia (`https://openrouter.ai/api/v1`); klien hanya menambah nama endpoint
 nama endpoint ditolak saat disimpan; server LOKAL tetap host:port. `.env` lama
 dimigrasi sekali oleh `migrateBaseURLs` (penanda `CLIPPER_BASE_URLS=full`).
 Kunci API diisi sekali di Settings; mesin & model dipilih tiap kali bekerja
-lewat `<EnginePicker>` yang sama di semua tab.
+lewat `<EnginePicker>` yang sama di semua tab. Di bawah "Engine & keys" ada
+daftar **Kunci AI tersimpan** (`GET /api/keys`, `api/keys.go`): HANYA kunci
+mesin AI, dan GUI hanya menampilkan yang sudah dimasukkan (keputusan pemilik
+21 Desember 2026), dengan 4 huruf terakhir kunci ≥ 12 huruf — isi kunci tidak
+pernah dikirim. Serper/SociaVault/Cobalt sengaja tidak ada di daftar ini.
 
 Semua panggilan LLM lewat `internal/httpx.Retry`: 3× dengan jeda berlipat,
 HANYA untuk 429/500/502/503/504, menghormati `Retry-After`. Bukan setelan dan
@@ -272,6 +283,15 @@ untuk mengujinya. Versi Python (`faces.py` + OpenCV) yang digantikannya
 diuji identik: deteksi sama persis dengan cv::FaceDetectorYN, rencana potong
 sama persis di 4 klip uji. purego dipaku v0.10.x: v0.11 menuntut Go 1.25.
 Pratinjau `/api/frame` melacak t−2..t+1 detik.
+
+**Auto zoom** (`face_zoom`, bawaan nyala, 21 Desember 2026): di Follow face /
+Auto, kotak satu wajah dikecilkan sampai wajah ±22% tinggi bingkai (zoom per
+klip, dijepit: potongan sumber ≥ 540 px → 720p maks 1,33×, maks 1,8×), wajah di
+40% dari atas; lalu punch-in +15% berselang-seling tiap 4 dtk, polanya berganti
+tiap giliran bicara (`face/plan.go` punches). Atas-bawah tidak di-zoom. Punch
+memakai `sendcmd` ke `scale@pz` (ukuran diubah hanya di awal/akhir/transisi):
+`scale` eval=frame dengan `t` membangun ulang swscale tiap frame (render 2,2×);
+dengan sendcmd +7%.
 
 **Waktu kata subtitle** (21 Desember 2026): `word_timing` = `precise` (bawaan)
 | `whisper`. Timestamp kata bawaan whisper kasar (podcast Wawancanda: rata-rata
@@ -379,7 +399,9 @@ komponen bersama sekaligus, jadi halaman lain dicocokkan ke sana.
 TERTUTUP (bawaan) = kolom ikon 72 px + tooltip, logo di atas berganti jadi
 tombol buka saat mouse ada di sidebar; TERBUKA = 216 px, logo + "Clipper" + tombol tutup,
 kelompok "Tools" (Video clips, News cards, Articles, Captions, Watermark), garis,
-History; kaki = Settings + status AI (tanpa menu akun). Pilihan diingat browser
+History; kaki = Settings (tanpa menu akun). Status mesin AI = titik di ikon
+Settings, HANYA saat bermasalah: kuning = belum diatur, merah = putus (keputusan
+pemilik 21 Desember 2026; tidak ada baris "AI ready"). Pilihan diingat browser
 (`useSticky("nav.open")`). Di jendela < 1400 px sidebar terbuka MELAYANG di atas
 halaman; ≥ 1400 px ia mendorong halaman (`.app:has(> .rail.open)`). Tiga kolom
 tab Subtitle bergantung pada lebar kartu (`@container mc`), bukan jendela. Tema, bahasa, &

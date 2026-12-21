@@ -172,6 +172,10 @@ type Subtitle struct {
 	Shadow    string `json:"shadow"`
 	Stack     bool   `json:"stack"`
 	Alternate bool   `json:"alternate"`
+	// FontsDir = folder font bawaan, untuk skala garis tepi & bayangan
+	// (fontmetrics.Face.Scale). Diisi engine, tidak pernah dari klien; kosong =
+	// angka ditulis apa adanya.
+	FontsDir string `json:"-"`
 }
 
 // Mode subtitle yang dikenali.
@@ -247,6 +251,9 @@ type Options struct {
 	TargetMax      float64   `json:"target_max"`
 	TranscriptFix  string    `json:"transcript_fix"` // on | off (default on)
 	WordTiming     string    `json:"word_timing"`    // precise | whisper (default precise)
+	// FaceZoom = auto zoom di mode face/auto: potongan rapat ke wajah pembicara
+	// + punch-in berkala (paket face). Diabaikan mode lain.
+	FaceZoom bool `json:"face_zoom"`
 	// Terms adalah ejaan baku nama & istilah khas video ini, dipakai tahap
 	// koreksi untuk menarik salah dengar ke ejaan yang benar. Whisper tidak
 	// mengenal nama daerah atau istilah Jawa, jadi ia menuliskannya sebagai kata
@@ -286,6 +293,7 @@ func DefaultOptions() Options {
 		DurationPreset: "auto",
 		TranscriptFix:  TranscriptFixOn,
 		WordTiming:     WordTimingPrecise,
+		FaceZoom:       true,
 		// ollama, bukan claude: bawaan yang memanggil API berbayar adalah
 		// bawaan yang salah. Dulu "claude", dan akibatnya mode offline pun ikut
 		// memanggilnya.

@@ -154,6 +154,9 @@ Usage:
                  models/face_detection_yunet_2023mar.onnx; install it from
                  Settings → Programs & models, or set CLIPPER_ORT_LIB);
                  -zoom and -background do not apply to them
+  -face-zoom   true|false (default true) — with -reframe face or auto, frame the
+               speaker closer (head and shoulders, never cropping the source
+               below 540 px) and punch in by 15% every few seconds
   -background  blur|black — fills the space the video cannot reach. This is what
                "fit" exists for; it also shows up when -zoom is below 100.
   -zoom        in steps of 5, read relative to the starting point of -reframe.
@@ -240,6 +243,7 @@ func cmdRun(layout config.Layout, args []string) {
 	ollamaModel := fs.String("ollama-model", opts.OllamaModel, "")
 	transcriptFix := fs.String("transcript-fix", opts.TranscriptFix, "")
 	wordTiming := fs.String("word-timing", opts.WordTiming, "")
+	faceZoom := fs.Bool("face-zoom", opts.FaceZoom, "")
 	terms := fs.String("terms", "", "")
 	duration := fs.String("duration", opts.DurationPreset, "")
 	maxClips := fs.Int("max", opts.MaxClips, "")
@@ -282,6 +286,7 @@ func cmdRun(layout config.Layout, args []string) {
 	opts.OllamaModel = *ollamaModel
 	opts.TranscriptFix = *transcriptFix
 	opts.WordTiming = *wordTiming
+	opts.FaceZoom = *faceZoom
 	opts.Terms = correct.ParseTerms(*terms)
 	opts.DurationPreset = *duration
 	opts.MaxClips = *maxClips

@@ -1,15 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { eng } from "./engine";
 import { useI18n } from "./i18n";
 import { useAISettings } from "./ai";
 import { useEngines } from "./engine-picker";
 
-// Kaki rail: status mesin AI sebagai satu titik. Titik selalu berpasangan
-// dengan kalimat (aria-label + tooltip) — titik saja tidak dibaca pembaca layar
-// maupun orang buta warna. Pekerjaan berjalan tampil sebagai lencana Riwayat.
+// Status di rail: pekerjaan berjalan = lencana Riwayat; masalah mesin AI = titik
+// kuning/merah di Settings (keputusan pemilik 21 Desember 2026: tidak ada baris
+// "AI ready" — yang tampil hanya peringatan & error).
 
 type Kind = "clips" | "writer" | "captions" | "watermark";
 export type Running = { kind: Kind; progress: number; created: string };
@@ -40,25 +39,20 @@ export function useRunning(): Running[] {
   return list;
 }
 
-export function RailAI() {
+// useAIAlert: masalah mesin AI untuk ikon Settings — null saat siap (tidak ada
+// tanda apa pun). warn (kuning) = mesin belum diatur (kunci kosong); bad
+// (merah) = mesin tidak terjangkau. Kalimatnya untuk tooltip + aria-label:
+// titik saja tidak terbaca pembaca layar maupun orang buta warna.
+export function useAIAlert(): { state: "warn" | "bad"; text: string } | null {
   const { t } = useI18n();
   const { data } = useAISettings();
   const { engines } = useEngines();
   const g = data?.global;
   if (!g) return null;
   const info = engines.find((e) => e.id === g.engine);
-  const ready = g.engine === "heuristic" || !!info?.ready;
-  const state = ready ? "ok" : info && !info.has_key ? "idle" : "bad";
-  const line1 = state === "ok" ? t("railAIReady") : state === "idle" ? t("navAINotSet") : t("navAIDown");
-  // "Custom (OpenAI-compatible)" → "Custom": keterangan dalam kurung tidak muat
-  // di 220px dan tidak dibutuhkan untuk mengenali mesinnya.
-  const name = (info?.name || g.engine).replace(/\s*\(.*\)$/, "");
-  const line2 = state === "ok" ? [name, g.model].filter(Boolean).join(" · ")
-    : state === "idle" ? t("navAINotSetHint") : t("navAIDownHint");
-  return (
-    <Link href="/requirements" className={"rail-ai " + state} aria-label={`${line1}. ${line2}`} data-tip={`${line1} · ${line2}`}>
-      <span className={"rail-dot " + state} aria-hidden="true" />
-      <span className="rail-ai-lb" aria-hidden="true">{t(state === "ok" ? "railAIShortOk" : state === "idle" ? "railAIShortIdle" : "railAIShortBad")}</span>
-    </Link>
-  );
+  if (g.engine === "heuristic" || info?.ready) return null;
+  // Mesin lokal (Ollama dsb.) tidak pernah punya kunci: tidak menjawab = putus.
+  return info && info.kind !== "local" && !info.has_key
+    ? { state: "warn", text: `${t("navAINotSet")} · ${t("navAINotSetHint")}` }
+    : { state: "bad", text: `${t("navAIDown")} · ${t("navAIDownHint")}` };
 }

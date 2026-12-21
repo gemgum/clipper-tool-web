@@ -56,14 +56,14 @@ export const linesFor = (subMode: string, subSpeed: string, stack = false) =>
 // Bingkai 9:16 + seretan subtitle, watermark, dan headline. Setelannya ada di
 // kartu More controls (more-controls.tsx).
 export default function PreviewPanel({
-  path, reframe, background, zoom, zone,
+  path, reframe, background, zoom, faceZoom = false, zone,
   fonts, subFont, setSubFont, fontManual, setFontManual, fontCheck, fontChecking,
   subSize, setSubSize, subColor, setSubColor, subOutline, setSubOutline, subBox, setSubBox, subUpper = false, subFx = NO_FX,
   subMode, setSubMode, subHighlight, setSubHighlight, subSpeed, setSubSpeed,
   subX, setSubX, subY, setSubY, blockH, centerAnchorY,
   m, addLog, alwaysGuides, showZones = true, previewTime, setPreviewTime,
 }: {
-  path: string; reframe: string; background: string; zoom: number; zone?: Zone;
+  path: string; reframe: string; background: string; zoom: number; faceZoom?: boolean; zone?: Zone;
   fonts: Font[];
   subFont: string; setSubFont: (v: string) => void;
   fontManual: boolean; setFontManual: (v: boolean) => void;
@@ -112,11 +112,11 @@ export default function PreviewPanel({
   const frameUrl = useMemo(
     () => eng(`/api/frame?path=${encodeURIComponent(path)}&t=${previewTime.toFixed(2)}`)
       + `&reframe=${encodeURIComponent(reframe)}&background=${encodeURIComponent(background)}`
-      + `&zoom=${zoom}`
+      + `&zoom=${zoom}&face_zoom=${faceZoom ? 1 : 0}`
       // Kartu berita (Look): bingkai dipotong engine seperti hasil render — sama dengan Mark.
       + (m.cardOn ? `&card=1&card_y=${m.frameCardY}` : "")
       + `&n=${previewNonce}`,
-    [path, previewTime, reframe, background, zoom, previewNonce, m.cardOn, m.frameCardY]
+    [path, previewTime, reframe, background, zoom, faceZoom, previewNonce, m.cardOn, m.frameCardY]
   );
 
   // silent = dipicu otomatis oleh video baru; kegagalannya tidak perlu

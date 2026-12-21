@@ -25,3 +25,22 @@ func TestMontserratBoldMatchesLibass(t *testing.T) {
 		t.Fatalf("i (%.2f) seharusnya lebih sempit dari m (%.2f)", a, b)
 	}
 }
+
+// Skala = yang dipakai pratinjau GUI (Montserrat 0,725, Anton 0,577, Bebas Neue
+// 0,769), dan ForFamily menemukan berkas katalog yang namanya tidak bisa
+// ditebak dari family ("BebasNeue.ttf", "Poppins-Black.ttf").
+func TestScaleAndCatalogLookup(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", "assets", "fonts")
+	if _, err := os.Stat(filepath.Join(dir, "BebasNeue.ttf")); err != nil {
+		t.Skip("font belum diunduh (fetch-fonts.sh)")
+	}
+	for fam, want := range map[string]float64{"Montserrat": 0.725, "Anton": 0.577, "Bebas Neue": 0.769, "Poppins Black": 0.568} {
+		f := ForFamily(dir, fam, true)
+		if f == nil {
+			t.Fatalf("%s tidak ketemu", fam)
+		}
+		if s := f.Scale(); s < want-0.002 || s > want+0.002 {
+			t.Fatalf("%s skala %.4f, mau ±%.3f", fam, s, want)
+		}
+	}
+}

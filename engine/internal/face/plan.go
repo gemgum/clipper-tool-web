@@ -25,6 +25,17 @@ const (
 	panelFace  = 3.5   // tinggi panel atas/bawah = sekian kali tinggi wajah ...
 	panelMin   = 0.45  // ... tapi minimal sekian bagian tinggi video (supaya tidak terlalu pecah)
 	faceAt     = 0.42  // posisi tegak wajah di dalam panel (0 = tepi atas)
+
+	// Auto zoom (Request.Zoom). Satu tingkat zoom per klip — crop ffmpeg tidak
+	// bisa berganti ukuran — dari tinggi wajah pembicara, lalu punch-in.
+	oneFace    = 0.22 // tinggi wajah yang diincar, bagian dari tinggi bingkai (kepala + bahu)
+	minCropH   = 540  // potongan sumber tidak lebih pendek dari ini (720p → zoom maks 1,33×)
+	maxZoom    = 1.8  // batas zoom untuk sumber besar
+	oneFaceAt  = 0.40 // posisi tegak wajah di bingkai yang di-zoom (0 = tepi atas)
+	punchZoom  = 0.15 // punch-in: +15% di atas zoom dasar
+	punchEvery = 4.0  // detik per blok: blok berselang-seling dekat / normal
+	punchMin   = 1.0  // blok punch lebih pendek dari ini dilewati
+	// transisi masuk/keluar punch = ffmpeg.punchEase (di batas shot: langsung)
 )
 
 // Face = satu wajah di satu sampel, dalam piksel SUMBER.
@@ -239,7 +250,7 @@ func round3(v float64) float64 { return math.Round(v*1000) / 1000 }
 
 // plan menyusun rencana potong dalam piksel SUMBER. aspect = lebar/tinggi
 // bingkai keluaran.
-func plan(samples []Sample, mode string, W, H int, aspect, dur float64) *ffmpeg.FacePlan {
+func plan(samples []Sample, mode string, W, H int, aspect, dur float64, zoom bool) *ffmpeg.FacePlan {
 	segs := segments(samples, states(samples, mode), dur)
 	fw, fh := float64(W), float64(H)
 	facesOf := func(g *span, id int) []Face {
@@ -284,7 +295,30 @@ func plan(samples []Sample, mode string, W, H int, aspect, dur float64) *ffmpeg.
 	hp = min(hp, fw/2/pa)
 	w2, h2 := even(hp*pa), even(hp)
 
-	p := &ffmpeg.FacePlan{One: ffmpeg.FaceBox{W: w1, H: h1}, Two: ffmpeg.FaceBox{W: w2, H: h2}}
+	// Auto zoom: kotak satu wajah dikecilkan (= diperbesar di layar) sampai
+	// wajah setinggi oneFace bingkai, dijepit supaya sumbernya tidak pecah.
+	z := 1.0
+	if zoom {
+		var one []float64
+		for _, g := range segs {
+			if g.key.kind == "one" {
+				for _, f := range facesOf(g, g.key.a) {
+					one = append(one, f.FH)
+				}
+			}
+		}
+		if len(one) > 0 {
+			z = clamp(oneFace*float64(h1)/median(one), 1, clamp(float64(h1)/minCropH, 1, maxZoom))
+		}
+	}
+	w1z, h1z := w1, h1
+	if z > 1 {
+		w1z, h1z = even(float64(w1)/z), even(float64(h1)/z)
+	}
+	p := &ffmpeg.FacePlan{One: ffmpeg.FaceBox{W: w1z, H: h1z}, Two: ffmpeg.FaceBox{W: w2, H: h2}}
+	if z > 1 {
+		p.Zoom = math.Round(z*100) / 100
+	}
 	for _, g := range segs {
 		s := ffmpeg.FaceSegment{Start: round3(g.start), End: round3(g.end), Kind: "one"}
 		if g.key.kind == "two" {
@@ -303,12 +337,41 @@ func plan(samples []Sample, mode string, W, H int, aspect, dur float64) *ffmpeg.
 					cx, cy = centre(fs)
 				}
 			}
-			s.XY = [][2]int{{
-				int(clamp(cx-float64(w1)/2, 0, fw-float64(w1))),
-				int(clamp(cy-float64(h1)/2, 0, fh-float64(h1))),
-			}}
+			x, y := int(clamp(cx-float64(w1)/2, 0, fw-float64(w1))), int(clamp(cy-float64(h1)/2, 0, fh-float64(h1)))
+			if z > 1 {
+				x = int(clamp(cx-float64(w1z)/2, 0, fw-float64(w1z)))
+				y = int(clamp(cy-float64(h1z)*oneFaceAt, 0, fh-float64(h1z)))
+			}
+			s.XY = [][2]int{{x, y}}
+			// Titik wajah di dalam kotak: pusat punch-in.
+			s.Focus = []float64{round3((cx - float64(x)) / float64(w1z)), round3((cy - float64(y)) / float64(h1z))}
 		}
 		p.Segments = append(p.Segments, s)
 	}
+	if zoom {
+		p.Punch, p.PunchZoom = punches(p.Segments), punchZoom
+	}
 	return p
+}
+
+// punches menjadwalkan punch-in di rentang satu wajah: blok punchEvery detik
+// berselang-seling normal / dekat, dan pola itu berganti tiap giliran bicara
+// (rentang ke-n mulai dekat bila n ganjil) — potongan "jump zoom" yang lazim
+// di klip pendek. Atas-bawah tidak ikut: panelnya sudah dipotong rapat.
+func punches(segs []ffmpeg.FaceSegment) []ffmpeg.FacePunch {
+	var out []ffmpeg.FacePunch
+	n := 0
+	for _, s := range segs {
+		if s.Kind != "one" || len(s.Focus) == 0 {
+			continue
+		}
+		for b, a := 0, s.Start; a < s.End; b, a = b+1, a+punchEvery {
+			e := min(a+punchEvery, s.End)
+			if (b+n)%2 == 1 && e-a >= punchMin {
+				out = append(out, ffmpeg.FacePunch{Start: round3(a), End: round3(e), EaseIn: a > s.Start, EaseOut: e < s.End})
+			}
+		}
+		n++
+	}
+	return out
 }

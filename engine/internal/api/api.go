@@ -29,6 +29,7 @@ import (
 	"github.com/gemgum/clipper/engine/internal/correct"
 	"github.com/gemgum/clipper/engine/internal/face"
 	"github.com/gemgum/clipper/engine/internal/ffmpeg"
+	"github.com/gemgum/clipper/engine/internal/fontmetrics"
 	"github.com/gemgum/clipper/engine/internal/job"
 	"github.com/gemgum/clipper/engine/internal/news"
 	"github.com/gemgum/clipper/engine/internal/pipeline"
@@ -124,6 +125,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/requirements/path", s.webOff(s.setComponentPath))
 	// Mesin LLM: satu daftar untuk seluruh aplikasi (notes/39).
 	mux.HandleFunc("GET /api/engines", s.listEngines)
+	mux.HandleFunc("GET /api/keys", s.listKeys)
 	mux.HandleFunc("POST /api/engines", s.saveEngine)
 	mux.HandleFunc("POST /api/engines/test", s.testEngine)
 	mux.HandleFunc("POST /api/engines/delete", s.deleteEngine)
@@ -1026,8 +1028,7 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 			"fit":  map[string]int{"min": config.ZoomWholeMin, "natural": config.ZoomWholeNatural},
 			"center": map[string]int{
 				"min": config.ZoomCenterMin, "natural": config.ZoomCenterNatural,
-			},
-		},
+			}},
 		"subtitle_styles":  []string{"plain", "viral"},
 		"resolutions":      []string{"720p", "1080p", "1440p"},
 		"qualities":        []string{"draft", "hd", "max"},
@@ -1252,39 +1253,6 @@ func writeEnvKey(path, key, val string) error {
 	return os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o600)
 }
 
-// fontCatalog = font bawaan proyek. Nama harus cocok dengan family internal
-// font, sebab nama itulah yang ditulis ke .ass dan dicari libass.
-//
-// file menunjuk face TEGAK. Untuk Montserrat itu berkas statis, bukan berkas
-// variabel yang juga ada di folder yang sama: yang variabel menyebut dirinya
-// family "Montserrat Thin", jadi libass tidak pernah mengenalinya sebagai
-// "Montserrat" (lihat fetch-fonts.sh). Yang variabel tetap dipakai kartu berita,
-// yang dirender Chrome dan memang memahami sumbu variabel.
-//
-// bold kosong = font itu hanya punya satu bobot. Anton dan Bebas Neue memang
-// begitu — keduanya huruf display yang tidak diterbitkan dalam versi tebal.
-var fontCatalog = []struct{ file, bold, name string }{
-	{"Montserrat-Regular.ttf", "Montserrat-Bold.ttf", "Montserrat"},
-	{"Anton.ttf", "", "Anton"},
-	{"BebasNeue.ttf", "", "Bebas Neue"},
-	// Font preset caption: satu bobot statis tiap font (fetch-fonts.sh).
-	// Poppins-Black menyebut dirinya family "Poppins Black", bukan "Poppins".
-	{"Inter-Bold.ttf", "", "Inter"},
-	{"Figtree-SemiBold.ttf", "", "Figtree"},
-	{"LeagueSpartan.ttf", "", "League Spartan"},
-	{"Poppins-Black.ttf", "", "Poppins Black"},
-	{"Oswald-Bold.ttf", "", "Oswald"},
-	{"JetBrainsMono-Bold.ttf", "", "JetBrains Mono"},
-	{"Bangers.ttf", "", "Bangers"},
-	{"PermanentMarker.ttf", "", "Permanent Marker"},
-	{"TitanOne.ttf", "", "Titan One"},
-	{"Bungee.ttf", "", "Bungee"},
-	{"PressStart2P.ttf", "", "Press Start 2P"},
-	{"Pacifico.ttf", "", "Pacifico"},
-	{"ArchivoBlack.ttf", "", "Archivo Black"},
-	{"Caveat-Bold.ttf", "", "Caveat"},
-}
-
 // fontNameOK = format nama font yang diterima: diawali huruf/angka, lalu
 // huruf, angka, spasi, titik, kutip satu, "&", atau "-". Maksimal 64 karakter.
 // Sengaja ketat — nama ini masuk ke berkas .ass dan ke argumen fc-match.
@@ -1319,10 +1287,10 @@ func (s *Server) listFonts(w http.ResponseWriter, r *http.Request) {
 		Scale float64 `json:"scale"`
 	}
 	out := []fontInfo{}
-	for _, f := range fontCatalog {
-		p := filepath.Join(s.paths.FontsDir, f.file)
+	for _, f := range fontmetrics.Catalog {
+		p := filepath.Join(s.paths.FontsDir, f.File)
 		if _, err := os.Stat(p); err == nil {
-			out = append(out, fontInfo{Name: f.name, Scale: fontScale(p)})
+			out = append(out, fontInfo{Name: f.Name, Scale: fontScale(p)})
 		}
 	}
 	if len(out) == 0 {
@@ -1355,13 +1323,13 @@ func (s *Server) resolveFont(ctx context.Context, name string) fontResult {
 		res.Error = "invalid name format: use letters/digits, spaces, dots, ' & or -, at most 64 characters (e.g. \"Poppins\", \"Bebas Neue\")"
 		return res
 	}
-	for _, f := range fontCatalog {
-		if strings.EqualFold(f.name, name) {
-			p := filepath.Join(s.paths.FontsDir, f.file)
+	for _, f := range fontmetrics.Catalog {
+		if strings.EqualFold(f.Name, name) {
+			p := filepath.Join(s.paths.FontsDir, f.File)
 			if _, err := os.Stat(p); err == nil {
-				r := fontResult{Valid: true, Name: name, Family: f.name, Source: "bundled", file: p, Scale: fontScale(p)}
-				if f.bold != "" {
-					b := filepath.Join(s.paths.FontsDir, f.bold)
+				r := fontResult{Valid: true, Name: name, Family: f.Name, Source: "bundled", file: p, Scale: fontScale(p)}
+				if f.Bold != "" {
+					b := filepath.Join(s.paths.FontsDir, f.Bold)
 					if _, err := os.Stat(b); err == nil {
 						r.boldFile, r.Bold = b, true
 					}
@@ -1497,7 +1465,7 @@ func (s *Server) frame(w http.ResponseWriter, r *http.Request) {
 		lead := min(t, 2)
 		plan, err := face.Plan(r.Context(), face.Request{
 			FF: s.ff, ToolsDir: s.paths.ToolsDir, ModelsDir: s.paths.ModelsDir, Input: path,
-			Start: t - lead, End: t + 1, Mode: string(opts.Reframe), W: tw, H: th,
+			Start: t - lead, End: t + 1, Mode: string(opts.Reframe), W: tw, H: th, Zoom: q.Get("face_zoom") == "1",
 		})
 		if err != nil {
 			writeErr(w, 400, err.Error())
@@ -1506,6 +1474,10 @@ func (s *Server) frame(w http.ResponseWriter, r *http.Request) {
 		for i := range plan.Segments {
 			plan.Segments[i].Start -= lead
 			plan.Segments[i].End -= lead
+		}
+		for i := range plan.Punch {
+			plan.Punch[i].Start -= lead
+			plan.Punch[i].End -= lead
 		}
 		l.Faces = plan
 	}

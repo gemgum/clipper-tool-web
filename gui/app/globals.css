@@ -3211,7 +3211,7 @@ button.wm-preview-btn:disabled { opacity: 0.5; }
   color: var(--nav-text); text-decoration: none; transition: background .12s, color .12s;
 }
 .rail-item:hover { background: var(--nav-hover); color: var(--nav-strong); }
-.rail-item:focus-visible, .rail-ai:focus-visible, .rail-brand:focus-visible {
+.rail-item:focus-visible, .rail-brand:focus-visible {
   outline: 2px solid var(--nav-accent); outline-offset: 2px;
 }
 .rail-item.active { background: var(--nav-item); color: var(--nav-accent); }
@@ -3228,13 +3228,11 @@ button.wm-preview-btn:disabled { opacity: 0.5; }
   margin-top: auto; width: 100%; padding-top: 8px; border-top: 1px solid var(--nav-line);
   display: flex; flex-direction: column; align-items: center; gap: 4px;
 }
-.rail-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.rail-dot.ok { background: var(--good); }
-.rail-dot.idle { background: var(--muted); }
-.rail-dot.bad { background: var(--bad); }
-/* Titik + kata pendek: titik saja tidak terbaca artinya (10 November 2026). */
-.rail-ai { position: relative; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 6px; height: 20px; border-radius: 6px; font-size: 11px; font-weight: 600; color: var(--text-2); white-space: nowrap; text-decoration: none; }
-.rail-ai:hover { background: var(--nav-hover); }
+/* Masalah mesin AI di ikon Settings: kuning = belum diatur, merah = putus. */
+.rail-alert { position: absolute; top: -3px; right: -4px; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 2px var(--nav-bg); }
+/* Kuning tetap, bukan --warn: di tema terang token itu cokelat (#9a5b0e). */
+.rail-alert.warn { background: #f2b705; }
+.rail-alert.bad { background: var(--bad); }
 /* Nama lengkap sebagai tooltip di kanan item, setelah ±400ms. */
 .rail [data-tip]:hover::after, .rail [data-tip]:focus-visible::after {
   content: attr(data-tip); position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
@@ -3377,6 +3375,9 @@ fieldset.cp-plain:disabled { opacity: .5; }
 .item-list .meta { margin: 2px 0 0; }
 .item-list .wm-logo-thumb { width: 36px; height: 36px; border-radius: 8px; }
 .item-list button.tiny { flex: none; }
+/* Daftar kunci API tersimpan (Settings): status di kanan. */
+.key-list { max-height: none; }
+.key-state { flex: none; font-size: 12.5px; font-weight: 600; color: var(--good-text, var(--good)); font-variant-numeric: tabular-nums; }
 /* Panel kanan Logo: kisi & tombol kunci selebar isinya, bukan selebar panel. */
 .wm-pin { display: inline-flex; align-items: center; justify-content: center; gap: 6px; align-self: flex-start; }
 .mc-split-r .cap-add, .mc-split-l .cap-add { min-height: 40px; }
@@ -3709,11 +3710,9 @@ button.rail-toggle .ico { width: 18px; height: 18px; }
 .rail-label { font-size: 14px; font-weight: 500; line-height: 1.2; white-space: nowrap; max-width: none; text-align: left; overflow: hidden; text-overflow: ellipsis; }
 .rail-sep { width: auto; margin: 8px 4px; }
 .rail-foot { align-items: stretch; }
-.rail.open .rail-ai { justify-content: flex-start; height: 32px; padding: 0 12px; gap: 12px; font-size: 13px; }
 /* Tertutup: hanya ikon, nama lewat tooltip. */
-.rail:not(.open) :is(.rail-name, .rail-toggle, .rail-group, .rail-label, .rail-ai-lb) { display: none; }
+.rail:not(.open) :is(.rail-name, .rail-toggle, .rail-group, .rail-label) { display: none; }
 .rail:not(.open) .rail-item { width: 44px; padding: 0; justify-content: center; align-self: center; }
-.rail:not(.open) .rail-ai { align-self: center; width: 44px; height: 24px; }
 /* Di bawah 1400 px, sidebar terbuka MELAYANG di atas halaman: kalau mendorong,
    kolom setelan Clips terjepit dan segmennya bertumpuk (terlihat di 1240x860). */
 @media (max-width: 1399px) {

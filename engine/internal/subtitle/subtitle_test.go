@@ -392,3 +392,20 @@ func TestCaptionPresetModes(t *testing.T) {
 		t.Fatalf("word+alternate+hard salah:\n%s", got)
 	}
 }
+
+// Garis tepi & bayangan .ass = yang tampil di pratinjau: dikalikan skala font
+// (Montserrat 0,725). Tanpa folder font angkanya ditulis apa adanya.
+func TestOutlineScaledLikePreview(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", "assets", "fonts")
+	if _, err := os.Stat(filepath.Join(dir, "Montserrat-Bold.ttf")); err != nil {
+		t.Skip("font belum diunduh (fetch-fonts.sh)")
+	}
+	s := config.Subtitle{Font: "Montserrat", Size: 110, Bold: true, Outline: 10, Shadow: "hard"}
+	if h := assHeader(s, config.Headline{}, false, 1920); !strings.Contains(h, ",1,10,6,5,") {
+		t.Fatalf("tanpa FontsDir angka harus apa adanya:\n%s", h)
+	}
+	s.FontsDir = dir
+	if h := assHeader(s, config.Headline{}, false, 1920); !strings.Contains(h, ",1,7.25,4.35,5,") {
+		t.Fatalf("garis tepi/bayangan tidak diskalakan:\n%s", h)
+	}
+}
